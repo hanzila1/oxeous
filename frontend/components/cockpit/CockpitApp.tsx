@@ -95,13 +95,15 @@ function AppShell() {
     };
   }, []);
 
-  // 2. Hydrate saved audits, active plot, layers & chat on mount / account change
-  //    Unless ?fresh=1 is in the URL (clean-slate testing / screen-recording mode)
-  const [isFreshMode, setIsFreshMode] = useState(false);
+  // 2. Always start clean-slate with the Guided Demo Popup on page load / refresh
+  //    (unless ?restore=1 is explicitly passed to resume a saved workspace)
+  const [isFreshMode, setIsFreshMode] = useState(true);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const fresh = params.get("fresh") === "1" || params.get("fresh") === "true";
+    const restoreSaved = params.get("restore") === "1" || params.get("restore") === "true";
+    const hideTour = params.get("notour") === "1" || params.get("tour") === "0";
+    const fresh = !restoreSaved;
     setIsFreshMode(fresh);
     if (fresh) {
       useStore.setState({
@@ -111,12 +113,15 @@ function AppShell() {
         layers: [],
         messages: [],
         conversationHistory: [],
-        leftPanel: null,
-        eudrPanelOpen: false,
-        rightPanel: "chat",
+        batchPlots: [],
+        activeBatchPlotIndex: null,
+        compareMode: false,
+        leftPanel: "eudr",
+        eudrPanelOpen: true,
+        rightPanel: null,
         viewport: { center: [12, 14], zoom: 1.65, bbox: [-110, -45, 140, 62] },
         workspaceHydrated: true,
-        tourOpen: params.get("tour") === "1",
+        tourOpen: !hideTour,
       });
       return;
     }

@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import Image from "next/image";
-import { ShieldCheck, X, AlertCircle, ChevronRight, ChevronDown, Loader2, Coffee, Trees, Palmtree, CircleDot, FileText, Leaf, Layers, Check } from "lucide-react";
+import { ShieldCheck, X, AlertCircle, ChevronRight, ChevronDown, Loader2, Coffee, Trees, Palmtree, CircleDot, FileText, Leaf, Layers, Check, TreePine } from "lucide-react";
 import OxeousOrbitIcon from "@/components/ui/OxeousOrbitIcon";
 import {
   EULogoSeal,
@@ -29,6 +29,7 @@ const COMMODITY_ICON: Record<string, typeof Coffee> = {
   rubber: CircleDot,
   palm_oil: Palmtree,
   soya: Leaf,
+  wood: TreePine,
 };
 
 export default function EUDRDashboard({ onClose }: { onClose?: () => void }) {
@@ -78,7 +79,15 @@ export default function EUDRDashboard({ onClose }: { onClose?: () => void }) {
     }
   }, [pendingPinCoords, drawingAOI, loading]);
 
-  const run = useCallback(async (geometry: object, commodity: EUDRCommodity, countryCode: string, countryName: string, areaHa?: number) => {
+  const run = useCallback(async (
+    geometry: object,
+    commodity: EUDRCommodity,
+    countryCode: string,
+    countryName: string,
+    areaHa?: number,
+    declaredMassKg?: number,
+    supplierName?: string
+  ) => {
     setLoading(true); setError(null); setResult(null);
     setIsScanning(true);
 
@@ -234,6 +243,8 @@ export default function EUDRDashboard({ onClose }: { onClose?: () => void }) {
           country_name: effectiveCountryName,
           geometry: effectiveGeometry,
           area_ha: effectiveAreaHa,
+          declared_net_mass_kg: declaredMassKg,
+          supplier_name: supplierName,
           generate_dds: true,
         }),
       });
@@ -414,60 +425,52 @@ export default function EUDRDashboard({ onClose }: { onClose?: () => void }) {
     const req = pendingSupplierAudit;
     activeSupplierTokenRef.current = req.supplierToken ?? null;
     setPendingSupplierAudit(null);
-    run(req.geometry, req.commodity, req.countryCode, req.countryName, req.areaHa);
+    run(
+      req.geometry,
+      req.commodity,
+      req.countryCode,
+      req.countryName,
+      req.areaHa,
+      req.declaredMassKg,
+      req.supplierName
+    );
   }, [pendingSupplierAudit, loading, setPendingSupplierAudit, run]);
 
   return (
-    <div className="flex flex-col h-full bg-[#F4F5F6] text-[#1D2227] font-sans overflow-hidden">
+    <div className="flex flex-col h-full bg-[#F5F7F5] text-[#2F3E46] font-sans overflow-hidden">
 
-      {/* Header */}
-      <header className="flex items-center justify-between px-4 py-3 border-b border-[#C8CFD5] flex-shrink-0 glass-header shadow-xs">
+      {/* Single Clean Header (no redundant double sub-bar) */}
+      <header className="flex items-center justify-between px-4 h-[52px] border-b border-[#CAD2C5] bg-white flex-shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <img
             src="/oxeous-logo-tight.png"
             alt="Oxeous"
-            style={{ height: "22px", width: "auto" }}
-            className="h-[22px] max-h-[22px] w-auto object-contain filter brightness-95"
+            style={{ height: "21px", width: "auto" }}
+            className="h-[21px] max-h-[21px] w-auto object-contain"
           />
-          <div className="h-4 w-[1px] bg-[#C8CFD5]" />
-          <div className="flex items-center gap-1 text-[10px] font-mono font-bold text-[#315F50] bg-[rgba(49,95,80,0.08)] border border-[rgba(49,95,80,0.25)] px-2 py-0.5 rounded-chip">
-            <EULogoSeal className="w-3 h-3 text-[#315F50]" />
-            <span>EU 2023/1115</span>
-          </div>
+          <span className="text-[11px] font-semibold text-[#5C6F68] border-l border-[#DCE2D9] pl-2.5 truncate">
+            Origin Verification
+          </span>
         </div>
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setEudrPanelExpanded((v: boolean) => !v)}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10.5px] font-medium text-[#343B42] hover:text-[#1D2227] hover:bg-white/90 transition-all border border-[#C8CFD5] shadow-2xs cursor-pointer glass"
-            title={eudrPanelExpanded ? "Collapse to standard 460px width" : "Expand to wide 640px workbench"}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10.5px] font-medium text-[#354F52] hover:bg-[#EEF2EE] transition-colors border border-[#CAD2C5] bg-[#F5F7F5] cursor-pointer"
+            title={eudrPanelExpanded ? "Standard width" : "Expand panel"}
           >
-            {eudrPanelExpanded ? <PanelCollapseIcon className="w-3.5 h-3.5 text-[#315F50]" /> : <PanelExpandIcon className="w-3.5 h-3.5 text-[#315F50]" />}
-            <span className="hidden sm:inline font-mono text-[10px]">{eudrPanelExpanded ? "460px" : "Wide Deck"}</span>
+            {eudrPanelExpanded ? <PanelCollapseIcon className="w-3.5 h-3.5 text-[#52796F]" /> : <PanelExpandIcon className="w-3.5 h-3.5 text-[#52796F]" />}
+            <span className="hidden sm:inline text-[10px] font-semibold">{eudrPanelExpanded ? "Compact" : "Expand"}</span>
           </button>
           {onClose && (
-            <button onClick={onClose} className="p-1.5 rounded-lg text-[#747F88] hover:text-[#1D2227] hover:bg-white/80 transition-colors cursor-pointer">
+            <button onClick={onClose} className="p-1.5 rounded-lg text-[#5C6F68] hover:text-[#2F3E46] hover:bg-[#EEF2EE] transition-colors cursor-pointer">
               <X className="w-4 h-4" />
             </button>
           )}
         </div>
       </header>
 
-      {/* Regulation info strip */}
-      <div className="px-4 py-2 border-b border-slate-200 bg-slate-50 flex items-center justify-between text-[11px] flex-shrink-0">
-        <div className="flex items-center gap-1.5 text-slate-700 font-semibold">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-          <span>Statutory Due Diligence Suite</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <JRC2020Emblem className="w-3.5 h-3.5 text-amber-600" />
-          <span className="font-bold text-slate-900 font-mono text-[10px] bg-white border border-slate-300 px-1.5 py-0.5 rounded shadow-2xs">
-            Cutoff: 31 DEC 2020
-          </span>
-        </div>
-      </div>
-
       {/* Scrollable body */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0 bg-slate-50/50">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0 bg-[#F5F7F5]">
 
         {/* Live Compliance Report Skeleton (distinct from Agent pipeline — zero duplication) */}
         {loading && (
@@ -767,17 +770,17 @@ export default function EUDRDashboard({ onClose }: { onClose?: () => void }) {
                         <div className="flex items-center gap-1.5 flex-shrink-0">
                           <button
                             onClick={() => run(c.geometry, c.commodity, c.countryCode, c.country)}
-                            className="flex items-center gap-1 text-[10.5px] font-semibold py-1 px-2.5 rounded-md bg-[#315F50] text-white hover:bg-[#274d40] transition-colors cursor-pointer"
+                            className="flex items-center gap-1 text-[10.5px] font-semibold py-1 px-2.5 rounded-md bg-[#354F52] text-white hover:bg-[#2F3E46] transition-colors cursor-pointer"
                           >
                             <AuditPlotIcon className="w-3 h-3" />
-                            <span>Audit</span>
+                            <span>Check</span>
                           </button>
                           <button
                             onClick={() => setActiveDossier(c.commodityKey)}
-                            className="p-1.5 rounded-md border border-[#C8CFD5] bg-white text-[#1D2227] hover:bg-[#F4F5F6] transition-colors cursor-pointer"
-                            title="Open Statutory Dossier"
+                            className="p-1.5 rounded-md border border-[#CAD2C5] bg-white text-[#2F3E46] hover:bg-[#EEF2EE] transition-colors cursor-pointer"
+                            title="Open Dossier"
                           >
-                            <DossierIcon className="w-3.5 h-3.5 text-[#315F50]" />
+                            <DossierIcon className="w-3.5 h-3.5 text-[#52796F]" />
                           </button>
                         </div>
                       </div>
@@ -793,9 +796,9 @@ export default function EUDRDashboard({ onClose }: { onClose?: () => void }) {
   </div>
 
       {/* Footer */}
-      <footer className="flex-shrink-0 border-t border-slate-200 px-4 py-2.5 bg-white text-center">
-        <p className="text-[10px] text-slate-400 font-mono">
-          Copernicus Sentinel-2 · Hansen v1.13 · FDP 2025 · UNEP-WCMC
+      <footer className="flex-shrink-0 border-t border-[#DCE2D9] px-4 py-2 bg-white text-center">
+        <p className="text-[10px] text-[#6B7D77] font-mono">
+          Copernicus Sentinel-1 &amp; 2 · Oxeous Δ3D · EU TRACES Ready
         </p>
       </footer>
     </div>

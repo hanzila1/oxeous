@@ -30,6 +30,7 @@ export interface EUDRPlot {
   country_name: string;
   geometry: PlotGeometry;
   area_ha?: number;
+  declared_net_mass_kg?: number;
   supplier_name?: string;
   reference_date?: string;       // date of production claim
   uploaded_at: string;           // ISO datetime
@@ -76,6 +77,22 @@ export interface DeforestationFinding {
   mmu_filtered_loss_ha?: number;
   mean_elevation_m?: number;
   mean_slope_deg?: number;
+  canopy_height_mean_m?: number;
+  canopy_height_2026_m?: number;
+  canopy_height_delta_m?: number;
+  canopy_loss_mean_drop_m?: number;
+  aboveground_carbon_tco2e?: number;
+  aboveground_biomass_tonnes?: number;
+  standing_timber_volume_m3?: number;
+  estimated_annual_yield_kg?: number;
+  max_plausible_harvest_kg?: number;
+  satellite_vigor_factor?: number;
+  is_yield_laundering_detected?: boolean;
+  carbon_loss_tco2e?: number;
+  canopy_height_p90_m?: number;
+  canopy_height_sd_m?: number;
+  tall_canopy_2020_pct?: number;
+  degradation_status?: string;
   perimeter_halo_loss_pct?: number;
   perimeter_km?: number;
   compactness_index?: number;

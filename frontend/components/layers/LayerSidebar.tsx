@@ -86,6 +86,17 @@ const CLASS_LEGENDS: Record<string, Array<{ label: string; color: string }>> = {
     { label: "Annual Canopy & Field Trajectory (2021–2026)", color: "#315F50" },
     { label: "Post-Cutoff Loss Pinpoint Highlight", color: "#D93C4A" },
   ],
+  canopy_height_3d: [
+    { label: "Tall Upper Canopy (25–38 m)", color: "#065f46" },
+    { label: "Mid-Canopy Stand (10–25 m)", color: "#059669" },
+    { label: "Young / Shade Canopy (3–10 m)", color: "#86efac" },
+    { label: "3D Vertical Collapse (ΔH > −4.5 m Loss)", color: "#FF3B5C" },
+  ],
+  s1_sar_radar: [
+    { label: "Intact Canopy Volume Scatter (High VH)", color: "#22C55E" },
+    { label: "Open Ground / Pasture Scatter (High VV−VH)", color: "#6366F1" },
+    { label: "Sub-Cloud Radar Clearing (ΔVH > 2.5 dB)", color: "#FF3B5C" },
+  ],
 };
 
 // Gradient stops for continuous datasets
@@ -142,192 +153,277 @@ interface LayerMeta {
 function getLayerMeta(layer: ActiveLayer): LayerMeta {
   const id = layer.id.toLowerCase();
   const rawLabel = layer.label.replace(/_/g, " ");
+  const calmBg = "bg-[#EEF2EE] border-[#CAD2C5]";
+  const calmColor = "text-[#354F52]";
+  const alertBg = "bg-[rgba(166,75,69,0.08)] border-[rgba(166,75,69,0.28)]";
+  const alertColor = "text-[#A64B45]";
 
   if (id.includes("pwri") || id.includes("intersection")) {
     return {
-      title: "PWRI Statutory Invalidation",
-      subtitle: "Pixel-Wise Raster Intersection (Carve-Out)",
+      title: "Land Breakdown Map",
+      subtitle: "Clean area vs. cleared forest & roads",
       category: "statutory",
-      categoryLabel: "Statutory Cutoff",
+      categoryLabel: "Baselines",
       resolution: "10m",
-      source: "Oxeous Map Algebra",
+      source: "Oxeous",
       icon: May2026CarveIcon,
-      iconBg: "bg-[rgba(49,95,80,0.12)] border-[rgba(49,95,80,0.25)]",
-      iconColor: "text-[#315F50]",
+      iconBg: calmBg,
+      iconColor: calmColor,
     };
   }
 
   if (id.includes("jrc") || id.includes("gfc2020")) {
     return {
-      title: "EC JRC GFC2020",
-      subtitle: "Official European Commission EUDR Baseline",
+      title: "EU 2020 Forest Baseline",
+      subtitle: "European Commission Dec 31, 2020 reference",
       category: "statutory",
-      categoryLabel: "Statutory Cutoff",
+      categoryLabel: "Baselines",
       resolution: "10m",
-      source: "Joint Research Centre",
+      source: "EC JRC",
       icon: JRC2020Emblem,
-      iconBg: "bg-amber-50 border-amber-200",
-      iconColor: "text-amber-600",
+      iconBg: calmBg,
+      iconColor: calmColor,
     };
   }
 
   if (id.includes("natural_forest") || id.includes("natural-forest")) {
     return {
-      title: "Natural Forests 2020",
-      subtitle: "High-Confidence Primary Forest Baseline",
+      title: "Natural Forest Map (2020)",
+      subtitle: "Native primary & secondary forest",
       category: "statutory",
-      categoryLabel: "Statutory Cutoff",
+      categoryLabel: "Baselines",
       resolution: "10m",
-      source: "WRI Nature 2020",
+      source: "Nature Trace",
       icon: NaturalForestIcon,
-      iconBg: "bg-emerald-50 border-emerald-200",
-      iconColor: "text-emerald-700",
+      iconBg: calmBg,
+      iconColor: calmColor,
     };
   }
 
   if (id.includes("forest_typology") || id.includes("forest-typology")) {
     return {
-      title: "Forest Typology 2020",
-      subtitle: "Primary vs Plantation Forest Classification",
+      title: "Forest Type (Primary vs. Planted)",
+      subtitle: "Distinguishes native forest from tree farms",
       category: "statutory",
-      categoryLabel: "Statutory Cutoff",
-      resolution: "30m",
+      categoryLabel: "Baselines",
+      resolution: "10m",
       source: "ForTy 2020",
       icon: TypologyIcon,
-      iconBg: "bg-indigo-50 border-indigo-200",
-      iconColor: "text-indigo-600",
+      iconBg: calmBg,
+      iconColor: calmColor,
     };
   }
 
   if (id.includes("esa") || id.includes("worldcover")) {
     return {
-      title: "ESA WorldCover 2020",
-      subtitle: "11-Class Global Land Cover Baseline",
+      title: "ESA Land Cover (2020)",
+      subtitle: "Trees, cropland, grass, buildings & water",
       category: "statutory",
-      categoryLabel: "Statutory Cutoff",
+      categoryLabel: "Baselines",
       resolution: "10m",
-      source: "ESA Sentinel-1/2",
+      source: "ESA WorldCover",
       icon: NaturalForestIcon,
-      iconBg: "bg-teal-50 border-teal-200",
-      iconColor: "text-teal-700",
+      iconBg: calmBg,
+      iconColor: calmColor,
     };
   }
 
   if (id.includes("treecover")) {
     return {
-      title: "Hansen Tree Cover 2020",
-      subtitle: "Continuous Canopy Density Baseline",
+      title: "Tree Cover Density (2020)",
+      subtitle: "Canopy cover percentage",
       category: "statutory",
-      categoryLabel: "Statutory Cutoff",
+      categoryLabel: "Baselines",
       resolution: "30m",
-      source: "UMD Hansen v1.13",
+      source: "Hansen GFC",
       icon: CanopyLossIcon,
-      iconBg: "bg-emerald-50 border-emerald-200",
-      iconColor: "text-emerald-600",
+      iconBg: calmBg,
+      iconColor: calmColor,
     };
   }
 
   if (id.includes("hansen") || id.includes("loss")) {
     return {
-      title: "Hansen Forest Loss",
-      subtitle: "Post-2020 Statutory Deforestation Clearing",
+      title: "Post-2020 Tree Loss",
+      subtitle: "Tree clearing detected after Dec 2020",
       category: "alerts",
-      categoryLabel: "Disturbance & Alerts",
+      categoryLabel: "Alerts",
       resolution: "30m",
-      source: "UMD GFC 2021-2024",
+      source: "Hansen GFC",
       icon: CanopyLossIcon,
-      iconBg: "bg-rose-50 border-rose-200",
-      iconColor: "text-rose-600",
+      iconBg: alertBg,
+      iconColor: alertColor,
+    };
+  }
+
+  if (id.includes("canopy-height") || id.includes("canopy_height") || id.includes("eth")) {
+    return {
+      title: "Oxeous Δ3D Tree Height (2026)",
+      subtitle: "Live 3D tree height (m) & vertical loss",
+      category: "statutory",
+      categoryLabel: "Baselines",
+      resolution: "10m 3D",
+      source: "Oxeous Δ3D",
+      icon: NaturalForestIcon,
+      iconBg: calmBg,
+      iconColor: calmColor,
+    };
+  }
+
+  if (id.includes("s1-sar") || id.includes("s1_sar")) {
+    return {
+      title: "Sentinel-1 Cloud-Piercing Radar",
+      subtitle: "Sees forest & clearings through 100% clouds",
+      category: "alerts",
+      categoryLabel: "Alerts",
+      resolution: "10m SAR",
+      source: "ESA Sentinel-1",
+      icon: Sentinel1RadarIcon,
+      iconBg: calmBg,
+      iconColor: calmColor,
+    };
+  }
+
+  if (id.includes("s2-cloudy") || id.includes("s2_cloudy")) {
+    return {
+      title: "Cloudy Camera View (Sentinel-2)",
+      subtitle: "Wet-season cloud cover comparison",
+      category: "other",
+      categoryLabel: "Other",
+      resolution: "10m",
+      source: "ESA Sentinel-2",
+      icon: Satellite,
+      iconBg: calmBg,
+      iconColor: calmColor,
     };
   }
 
   if (id.includes("radd") || id.includes("radar")) {
     return {
-      title: "WUR/WRI RADD Radar",
-      subtitle: "Sentinel-1 SAR Cloud-Penetrating Alerts",
+      title: "Radar Clearing Alerts (RADD)",
+      subtitle: "Near-real-time radar tree-loss alerts",
       category: "alerts",
-      categoryLabel: "Disturbance & Alerts",
+      categoryLabel: "Alerts",
       resolution: "10m",
-      source: "Wageningen University",
+      source: "WUR / RADD",
       icon: Sentinel1RadarIcon,
-      iconBg: "bg-amber-50 border-amber-200",
-      iconColor: "text-amber-600",
+      iconBg: alertBg,
+      iconColor: alertColor,
     };
   }
 
-  if (id.includes("commodity") || id.includes("palm") || id.includes("rubber") || id.includes("cocoa") || id.includes("coffee") || id.includes("soya")) {
-    let commName = "Commodity";
+  if (id.includes("commodity") || id.includes("palm") || id.includes("rubber") || id.includes("cocoa") || id.includes("coffee") || id.includes("soya") || id.includes("wood") || id.includes("cattle")) {
+    if (id.includes("wood") || rawLabel.toLowerCase().includes("timber")) {
+      return {
+        title: "Timber Stand (Trees ≥ 5m)",
+        subtitle: "Verified commercial timber canopy",
+        category: "canopy",
+        categoryLabel: "Commodity",
+        resolution: "10m 3D",
+        source: "Oxeous Δ3D",
+        icon: NaturalForestIcon,
+        iconBg: calmBg,
+        iconColor: calmColor,
+      };
+    }
+    if (id.includes("cattle") || rawLabel.toLowerCase().includes("pasture")) {
+      return {
+        title: "Grazing & Pasture Area",
+        subtitle: "Verified grassland footprint",
+        category: "canopy",
+        categoryLabel: "Commodity",
+        resolution: "10m",
+        source: "Sentinel-2",
+        icon: GoogleFDPIcon,
+        iconBg: calmBg,
+        iconColor: calmColor,
+      };
+    }
+    if (id.includes("soya") || rawLabel.toLowerCase().includes("soy")) {
+      return {
+        title: "Soy & Row-Crop Area",
+        subtitle: "Verified annual cropland footprint",
+        category: "canopy",
+        categoryLabel: "Commodity",
+        resolution: "10m",
+        source: "Sentinel-2",
+        icon: GoogleFDPIcon,
+        iconBg: calmBg,
+        iconColor: calmColor,
+      };
+    }
+
+    let commName = "Crop";
     if (id.includes("palm") || rawLabel.toLowerCase().includes("palm")) commName = "Palm Oil";
-    else if (id.includes("rubber") || rawLabel.toLowerCase().includes("rubber")) commName = "Natural Rubber";
+    else if (id.includes("rubber") || rawLabel.toLowerCase().includes("rubber")) commName = "Rubber";
     else if (id.includes("cocoa") || rawLabel.toLowerCase().includes("cocoa")) commName = "Cocoa";
     else if (id.includes("coffee") || rawLabel.toLowerCase().includes("coffee")) commName = "Coffee";
-    else if (id.includes("soya") || rawLabel.toLowerCase().includes("soya")) commName = "Soya";
 
     return {
-      title: `${commName} Probability (FDP)`,
-      subtitle: "FDP 10m Canopy Density Heatmap",
+      title: `${commName} Crop Map`,
+      subtitle: `Detected 10m ${commName.toLowerCase()} growing area`,
       category: "canopy",
-      categoryLabel: "Commodity & Drivers",
+      categoryLabel: "Commodity",
       resolution: "10m",
-      source: "Forest Data Partnership",
+      source: "FDP 10m",
       icon: GoogleFDPIcon,
-      iconBg: "bg-emerald-50 border-emerald-200",
-      iconColor: "text-emerald-600",
+      iconBg: calmBg,
+      iconColor: calmColor,
     };
   }
 
   if (id === "sentinel-timelapse" || id.includes("timelapse")) {
     return {
-      title: "Sentinel-2 Plot Timelapse",
-      subtitle: "Annual 10m S2 Video (2020–2026 · Drag to Restack)",
+      title: "Satellite Timelapse (2020–2026)",
+      subtitle: "Year-by-year 10m satellite view",
       category: "statutory",
-      categoryLabel: "Statutory Cutoff",
-      resolution: "10m Video",
-      source: "Copernicus Sentinel-2",
+      categoryLabel: "Baselines",
+      resolution: "10m",
+      source: "Sentinel-2",
       icon: SentinelTimelapseIcon,
-      iconBg: "bg-[rgba(49,95,80,0.12)] border-[rgba(49,95,80,0.25)]",
-      iconColor: "text-[#315F50]",
+      iconBg: calmBg,
+      iconColor: calmColor,
     };
   }
 
   if (id.includes("ftw") || id.includes("field-boundaries") || id.includes("ftw_boundaries")) {
     return {
-      title: "FTW Field Boundaries",
-      subtitle: "Connected Cadastral Parcel Vector Mesh (Art. 9(1)(d))",
+      title: "Auto-Traced Farm Boundaries",
+      subtitle: "10m field outline around GPS point",
       category: "statutory",
-      categoryLabel: "Statutory Cutoff",
+      categoryLabel: "Baselines",
       resolution: "Vector",
-      source: "Fields of The World",
+      source: "Oxeous FTW",
       icon: Sparkles,
-      iconBg: "bg-cyan-50 border-cyan-200",
-      iconColor: "text-cyan-700",
+      iconBg: calmBg,
+      iconColor: calmColor,
     };
   }
 
   if (id.includes("drivers") || id.includes("wri")) {
     return {
-      title: "Drivers of Forest Loss",
-      subtitle: "WRI 7-Class Disturbance Typology",
+      title: "Cause of Tree Loss",
+      subtitle: "Farming vs. logging vs. natural fire",
       category: "canopy",
-      categoryLabel: "Commodity & Drivers",
+      categoryLabel: "Commodity",
       resolution: "30m",
-      source: "WRI Global Forest Review",
+      source: "WRI",
       icon: TypologyIcon,
-      iconBg: "bg-purple-50 border-purple-200",
-      iconColor: "text-purple-600",
+      iconBg: calmBg,
+      iconColor: calmColor,
     };
   }
 
   return {
     title: rawLabel,
-    subtitle: layer.analysisType ? layer.analysisType.replace(/_/g, " ") : "Earth Observation Raster Layer",
+    subtitle: "Satellite Map Layer",
     category: "other",
-    categoryLabel: "Additional Layers",
+    categoryLabel: "Other",
     resolution: "10m",
-    source: "Satellite EO",
+    source: "Satellite",
     icon: Satellite,
-    iconBg: "bg-slate-50 border-slate-200",
-    iconColor: "text-slate-600",
+    iconBg: calmBg,
+    iconColor: calmColor,
   };
 }
 

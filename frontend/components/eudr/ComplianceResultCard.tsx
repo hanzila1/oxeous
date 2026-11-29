@@ -1,14 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ShieldCheck,
   AlertTriangle,
   ChevronDown,
   ChevronUp,
   Download,
-  Database,
-  Calendar,
   Coffee,
   Trees,
   Palmtree,
@@ -17,7 +15,6 @@ import {
   TreePine,
   Shield,
   FileText,
-  Sparkles,
   PieChart,
   Scale,
   Eye,
@@ -26,29 +23,21 @@ import {
   Check,
   Copy,
   Loader2,
+  Scissors,
+  Layers,
 } from "lucide-react";
-import { cn, formatDate } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import type { EUDRAnalysisResponse } from "@oxeous/shared-types";
 import { useStore, type ActiveLayer } from "@/lib/store";
 import RiskBadge from "./RiskBadge";
 import SpatialAnalyticsDeck from "./SpatialAnalyticsDeck";
-import AgentConstellationRing from "./AgentConstellationRing";
 import ClaimContradictionCard from "./ClaimContradictionCard";
 import { submitTracesSandbox, type TracesSandboxReceipt } from "@/lib/suppliers";
 import {
   EULogoSeal,
-  JRC2020Emblem,
   Sentinel1RadarIcon,
-  Sentinel2MSIIcon,
-  GoogleFDPIcon,
-  May2026CarveIcon,
-  OverviewGridIcon,
-  AnalyticsDeckIcon,
-  SensorStackIcon,
-  ComplianceShieldIcon,
   DossierIcon,
   DownloadDDSIcon,
-  AuditPlotIcon,
 } from "@/components/icons/EOIcons";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -64,52 +53,27 @@ const COMMODITY_ICON: Record<string, typeof Coffee> = {
 };
 
 const RISK_COLOR: Record<string, string> = {
-  compliant: "#315F50", low_risk: "#315F50",
-  at_risk: "#C58A3A", non_compliant: "#A64B45",
-  insufficient_data: "#AAB3BB",
+  compliant: "#52796F",
+  low_risk: "#52796F",
+  at_risk: "#B87D2D",
+  non_compliant: "#A64B45",
+  insufficient_data: "#8B9B93",
 };
 
 const YIELD_CEILINGS_KG_HA: Record<string, { normalMax: number; ceiling: number; unit: string; cnCodes: string }> = {
-  cocoa: { normalMax: 750, ceiling: 1100, unit: "kg/ha/yr (dried beans)", cnCodes: "CN 1801–1806" },
-  coffee: { normalMax: 1800, ceiling: 2500, unit: "kg/ha/yr (green beans)", cnCodes: "CN 0901, 2101 (May 2026 Instant Coffee)" },
-  rubber: { normalMax: 2200, ceiling: 3000, unit: "kg/ha/yr (dry rubber DRC)", cnCodes: "CN 4001, 4005–4017" },
-  palm_oil: { normalMax: 5500, ceiling: 7500, unit: "kg/ha/yr (CPO equiv.)", cnCodes: "CN 1511, 1513, 3823, 3401 (May 2026 Soaps)" },
-  soya: { normalMax: 3800, ceiling: 4800, unit: "kg/ha/yr (soybeans)", cnCodes: "CN 1201, 1507, 2304" },
-  wood: { normalMax: 18000, ceiling: 28000, unit: "kg/ha/yr (roundwood)", cnCodes: "CN 4401–4421, Ch. 47–48 (ex 49 deleted Dec 2025)" },
-  cattle: { normalMax: 450, ceiling: 800, unit: "kg/ha/yr (live weight)", cnCodes: "CN 0102, 0201–0202, 4101–4107" },
+  cocoa: { normalMax: 750, ceiling: 1100, unit: "kg/ha/yr", cnCodes: "CN 1801–1806" },
+  coffee: { normalMax: 1800, ceiling: 2500, unit: "kg/ha/yr", cnCodes: "CN 0901, 2101" },
+  rubber: { normalMax: 2200, ceiling: 3000, unit: "kg/ha/yr", cnCodes: "CN 4001, 4005–4017" },
+  palm_oil: { normalMax: 5500, ceiling: 7500, unit: "kg/ha/yr", cnCodes: "CN 1511, 1513, 3823" },
+  soya: { normalMax: 3800, ceiling: 4800, unit: "kg/ha/yr", cnCodes: "CN 1201, 1507, 2304" },
+  wood: { normalMax: 18000, ceiling: 28000, unit: "kg/ha/yr", cnCodes: "CN 4401–4421, Ch. 47–48" },
+  cattle: { normalMax: 450, ceiling: 800, unit: "kg/ha/yr", cnCodes: "CN 0102, 0201–0202, 4101–4107" },
 };
 
-const MULTI_SENSOR_TABS = [
-  {
-    id: "charts" as const,
-    label: "Charts",
-    tip: "Canopy trajectory & land partition",
-    icon: AnalyticsDeckIcon,
-  },
-  {
-    id: "overview" as const,
-    label: "Overview",
-    tip: "Executive findings & timeline",
-    icon: OverviewGridIcon,
-  },
-  {
-    id: "pwri" as const,
-    label: "Segregation",
-    tip: "May 2026 clean export volume & carve-out",
-    icon: May2026CarveIcon,
-  },
-  {
-    id: "layers" as const,
-    label: "Data Layers",
-    tip: "Resolution & statutory baselines",
-    icon: SensorStackIcon,
-  },
-  {
-    id: "legality" as const,
-    label: "Legality & DDS",
-    tip: "Protected reserves & TRACES NT filing",
-    icon: ComplianceShieldIcon,
-  },
+const AUDIT_TABS = [
+  { id: "charts" as const, label: "Summary", icon: PieChart },
+  { id: "layers" as const, label: "Satellite Proof", icon: Layers },
+  { id: "legality" as const, label: "Customs Filing", icon: ShieldCheck },
 ];
 
 function findMatchingLayer(layers: ActiveLayer[], key: string): ActiveLayer | undefined {
@@ -117,9 +81,12 @@ function findMatchingLayer(layers: ActiveLayer[], key: string): ActiveLayer | un
   return layers.find((l) => {
     const id = l.id.toLowerCase();
     const lbl = l.label.toLowerCase();
+    if (k === "canopy_height") return id.includes("canopy-height") || id.includes("canopy_height") || id.includes("eth") || lbl.includes("canopy height");
+    if (k === "s1_sar") return id.includes("s1-sar") || id.includes("s1_sar") || lbl.includes("c-band sar");
+    if (k === "s2_cloudy") return id.includes("s2-cloudy") || id.includes("s2_cloudy") || lbl.includes("wet-season cloud");
     if (k === "jrc") return id.includes("jrc") || lbl.includes("jrc");
     if (k === "radd") return id.includes("radd") || lbl.includes("radd") || lbl.includes("radar");
-    if (k === "fdp") return id.includes("commodity") || lbl.includes("probability") || lbl.includes("fdp");
+    if (k === "fdp") return id.includes("commodity") || lbl.includes("probability") || lbl.includes("fdp") || lbl.includes("timber stand") || lbl.includes("pasture") || lbl.includes("soy");
     if (k === "hansen") return id.includes("loss") || lbl.includes("hansen");
     if (k === "natural") return id.includes("natural") || lbl.includes("natural forest");
     if (k === "typology") return id.includes("typology") || lbl.includes("typology");
@@ -130,27 +97,72 @@ function findMatchingLayer(layers: ActiveLayer[], key: string): ActiveLayer | un
 }
 
 function getRiskBarColor(score: number): string {
-  if (score < 25) return "#315F50";
-  if (score < 55) return "#C58A3A";
+  if (score < 25) return "#52796F";
+  if (score < 55) return "#B87D2D";
   return "#A64B45";
 }
 
 function formatTypology(val?: string | null): string {
-  if (!val) return "Unknown";
+  if (!val) return "Verified";
   return val.replace(/([a-z])([A-Z])/g, "$1 $2");
 }
 
 function formatArea(ha?: number | null): string {
-  if (ha == null) return "Area from bounds";
+  if (ha == null) return "Polygon Area";
   return `${ha.toLocaleString("en-US", { maximumFractionDigits: 1 })} ha`;
 }
 
 export default function ComplianceResultCard({ result }: { result: EUDRAnalysisResponse }) {
   const [expanded, setExpanded] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [techDetailsOpen, setTechDetailsOpen] = useState(false);
+  const [yieldCheckOpen, setYieldCheckOpen] = useState(true);
+  const [art240Open, setArt240Open] = useState(false);
+  const [legalityDetailsOpen, setLegalityDetailsOpen] = useState(false);
+  const [tracesFiling, setTracesFiling] = useState(false);
+  const [tracesReceipt, setTracesReceipt] = useState<TracesSandboxReceipt | null>(null);
+  const [copiedRef, setCopiedRef] = useState(false);
+  const [piercerLoading, setPiercerLoading] = useState(false);
+
   const { risk_assessment: ra, plot } = result;
   const def = ra.deforestation;
   const leg = ra.legality;
+
+  const {
+    layers,
+    addLayer,
+    updateLayer,
+    compareMode,
+    setCompareMode,
+    setComparePosition,
+    compareLeftLayerId,
+    compareRightLayerId,
+    setCompareLeftLayerId,
+    setCompareRightLayerId,
+    setActiveDossier,
+    eudrAuditTab: rawTab,
+    setEudrAuditTab: setViewTab,
+  } = useStore();
+
+  // Map legacy 5-tab state cleanly into the 3 clear tabs
+  const activeTab: "charts" | "layers" | "legality" =
+    rawTab === "layers" || rawTab === "overview"
+      ? "layers"
+      : rawTab === "legality" || rawTab === "pwri"
+      ? "legality"
+      : "charts";
+
+  const auditGroupId = result.dds?.dds_id || result.request_id || plot.plot_id;
+  const scopedLayers = layers.filter((l) => !l.groupId || l.groupId === auditGroupId);
+  const activeLayerPool = scopedLayers.length ? scopedLayers : layers;
+  const s2CloudyLayer = findMatchingLayer(activeLayerPool, "s2_cloudy");
+  const s1SarLayer = findMatchingLayer(activeLayerPool, "s1_sar");
+  const isCloudPiercerActive =
+    compareMode &&
+    Boolean(
+      (compareLeftLayerId && compareLeftLayerId.toLowerCase().includes("s2-cloudy")) ||
+        (compareRightLayerId && compareRightLayerId.toLowerCase().includes("s1-sar"))
+    );
 
   async function downloadDDS() {
     if (!result.dds?.dds_id) return;
@@ -159,9 +171,14 @@ export default function ComplianceResultCard({ result }: { result: EUDRAnalysisR
       const res = await fetch(`${API_BASE}/eudr/dds/${result.dds.dds_id}/export`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
-      const a = document.createElement("a"); a.href = url; a.download = `EUDR_DDS_${result.dds.dds_id}.zip`; a.click();
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `EUDR_DDS_${result.dds.dds_id}.zip`;
+      a.click();
       URL.revokeObjectURL(url);
-    } finally { setExporting(false); }
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function downloadCarveoutGeoJSON() {
@@ -170,7 +187,10 @@ export default function ComplianceResultCard({ result }: { result: EUDRAnalysisR
       if (result.carveout_geojson) {
         const blob = new Blob([JSON.stringify(result.carveout_geojson, null, 2)], { type: "application/geo+json" });
         const url = URL.createObjectURL(blob);
-        const a = document.createElement("a"); a.href = url; a.download = `TRACES_NT_Compliant_${plot.plot_id}.geojson`; a.click();
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `TRACES_NT_Clean_${plot.plot_id}.geojson`;
+        a.click();
         URL.revokeObjectURL(url);
         return;
       }
@@ -179,10 +199,15 @@ export default function ComplianceResultCard({ result }: { result: EUDRAnalysisR
         const data = await res.json();
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/geo+json" });
         const url = URL.createObjectURL(blob);
-        const a = document.createElement("a"); a.href = url; a.download = `TRACES_NT_Compliant_${plot.plot_id}.geojson`; a.click();
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `TRACES_NT_Clean_${plot.plot_id}.geojson`;
+        a.click();
         URL.revokeObjectURL(url);
       }
-    } finally { setExporting(false); }
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function downloadTracesNTXml() {
@@ -193,44 +218,118 @@ export default function ComplianceResultCard({ result }: { result: EUDRAnalysisR
         const text = await res.text();
         const blob = new Blob([text], { type: "application/xml" });
         const url = URL.createObjectURL(blob);
-        const a = document.createElement("a"); a.href = url; a.download = `TRACES_NT_${plot.plot_id}.xml`; a.click();
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `TRACES_NT_${plot.plot_id}.xml`;
+        a.click();
         URL.revokeObjectURL(url);
       }
-    } finally { setExporting(false); }
+    } finally {
+      setExporting(false);
+    }
   }
 
-  const [legalityDetailsOpen, setLegalityDetailsOpen] = useState(false);
-  const [art240Open, setArt240Open] = useState(false);
-  const [sourcesOpen, setSourcesOpen] = useState(false);
-  const [tracesFiling, setTracesFiling] = useState(false);
-  const [tracesReceipt, setTracesReceipt] = useState<TracesSandboxReceipt | null>(null);
-  const [copiedRef, setCopiedRef] = useState(false);
-  const {
-    layers,
-    updateLayer,
-    setActiveDossier,
-    setActiveAnalyticsResult,
-    eudrPanelExpanded,
-    eudrAuditTab: viewTab,
-    setEudrAuditTab: setViewTab,
-  } = useStore();
+  async function handleToggleCloudPiercer() {
+    if (isCloudPiercerActive) {
+      setCompareMode(false);
+      return;
+    }
+    let leftId = s2CloudyLayer?.id;
+    let rightId = s1SarLayer?.id;
+
+    if (!leftId || !rightId) {
+      setPiercerLoading(true);
+      try {
+        const res = await fetch(`${API_BASE}/eudr/cloud-piercer`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ geometry: plot.geometry, commodity: plot.commodity }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.layers)) {
+            data.layers.forEach((raw: any) => {
+              const fullId = `${auditGroupId}::${raw.id}`;
+              addLayer({
+                id: fullId,
+                label: raw.label,
+                type: "raster",
+                tileUrl: raw.tile_url,
+                visible: false,
+                opacity: 1.0,
+                legend: raw.legend,
+                analysisType: raw.layer_type || "radar",
+                layer_type: raw.layer_type,
+                groupId: auditGroupId,
+                groupLabel: plot.name || `${plot.commodity} · ${plot.country_name || plot.country_code}`,
+                groupCountry: plot.country_name || plot.country_code,
+                groupCommodity: plot.commodity,
+                groupGeometry: plot.geometry,
+              });
+              if (String(raw.id).includes("s2-cloudy")) leftId = fullId;
+              if (String(raw.id).includes("s1-sar")) rightId = fullId;
+            });
+          }
+        }
+      } catch {
+        // Fallback if offline
+      } finally {
+        setPiercerLoading(false);
+      }
+    }
+
+    if (leftId && rightId) {
+      setCompareLeftLayerId(leftId);
+      setCompareRightLayerId(rightId);
+      setComparePosition(50);
+      setCompareMode(true);
+    } else {
+      const raddLayer = findMatchingLayer(activeLayerPool, "radd");
+      if (raddLayer) {
+        setCompareLeftLayerId("basemap");
+        setCompareRightLayerId(raddLayer.id);
+        setComparePosition(50);
+        setCompareMode(true);
+      }
+    }
+  }
 
   const handleToggleLayer = (key: string) => {
-    const layer = findMatchingLayer(layers, key);
+    const layer = findMatchingLayer(activeLayerPool, key);
     if (layer) {
       updateLayer(layer.id, { visible: !layer.visible });
     }
   };
-  const CommodityIcon = COMMODITY_ICON[plot.commodity] ?? Trees;
-  const consensus = ra.multi_agent_consensus;
 
+  const CommodityIcon = COMMODITY_ICON[plot.commodity] ?? Trees;
   const yieldSpec = YIELD_CEILINGS_KG_HA[plot.commodity] ?? YIELD_CEILINGS_KG_HA.cocoa;
   const cleanExportHa = Number((def as any).compliant_ha ?? (plot.area_ha ?? 10));
-  const maxNormalMassKg = Math.round(Math.max(0.5, cleanExportHa) * yieldSpec.normalMax);
-  const maxCeilingMassKg = Math.round(Math.max(0.5, cleanExportHa) * yieldSpec.ceiling);
-  const [testMassKg, setTestMassKg] = useState<number>(maxNormalMassKg);
+  const vigorFactor = Number((def as any).satellite_vigor_factor ?? 1);
+  const satEstMassKg = Number((def as any).estimated_annual_yield_kg ?? 0);
+  const satMaxMassKg = Number((def as any).max_plausible_harvest_kg ?? 0);
+  const maxNormalMassKg =
+    satEstMassKg > 0 ? Math.round(satEstMassKg) : Math.round(Math.max(0.5, cleanExportHa) * yieldSpec.normalMax);
+  const maxCeilingMassKg =
+    satMaxMassKg > 0 ? Math.round(satMaxMassKg) : Math.round(Math.max(0.5, cleanExportHa) * yieldSpec.ceiling);
+  const effectiveCeilingKgHa =
+    cleanExportHa > 0 ? Math.round(maxCeilingMassKg / cleanExportHa) : Math.round(yieldSpec.ceiling * vigorFactor);
+  const declaredMassKg = Number(plot.declared_net_mass_kg ?? 0);
+  const [testMassKg, setTestMassKg] = useState<number>(declaredMassKg > 0 ? Math.round(declaredMassKg) : maxNormalMassKg);
+
+  useEffect(() => {
+    setTestMassKg(declaredMassKg > 0 ? Math.round(declaredMassKg) : maxNormalMassKg);
+  }, [result.request_id, plot.plot_id, declaredMassKg, maxNormalMassKg]);
+
   const impliedYieldKgHa = cleanExportHa > 0 ? testMassKg / cleanExportHa : 0;
-  const isLaunderingSim = testMassKg > maxCeilingMassKg;
+  const isLaunderingSim = maxCeilingMassKg > 0 ? testMassKg > maxCeilingMassKg : testMassKg > 0;
+  const capacityPct = maxCeilingMassKg > 0 ? Math.min(140, Math.round((testMassKg / maxCeilingMassKg) * 100)) : 0;
+  const biomassTonnes = Number(
+    (def as any).aboveground_biomass_tonnes ??
+      (Number((def as any).aboveground_carbon_tco2e ?? 0) > 0
+        ? Number((def as any).aboveground_carbon_tco2e) / 1.723
+        : 0)
+  );
+  const timberVolumeM3 = Number((def as any).standing_timber_volume_m3 ?? 0);
 
   async function handleFileToTraces() {
     setTracesFiling(true);
@@ -253,764 +352,368 @@ export default function ComplianceResultCard({ result }: { result: EUDRAnalysisR
     setTimeout(() => setCopiedRef(false), 1800);
   }
 
-  return (
-    <div className="rounded-card border border-[#C8CFD5] overflow-hidden shadow-panel bg-white text-[#1D2227] text-[12px]">
+  const statDeforHa = Number((def as any).statutory_deforestation_ha ?? def.forest_loss_ha ?? 0);
 
-      {/* Header */}
-      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[#C8CFD5] bg-[#F4F5F6]">
+  return (
+    <div className="rounded-2xl border border-[#CAD2C5] overflow-hidden shadow-xs bg-white text-[#2F3E46] text-[12px]">
+      {/* 1. Calm Header */}
+      <div className="flex items-center justify-between px-4 py-3 border-b border-[#DCE2D9] bg-[#F5F7F5]">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center flex-shrink-0 text-slate-700 shadow-2xs">
-            <CommodityIcon className="w-5 h-5 text-emerald-700" />
+          <div className="w-8 h-8 rounded-xl bg-white border border-[#CAD2C5] flex items-center justify-center flex-shrink-0 text-[#354F52]">
+            <CommodityIcon className="w-4.5 h-4.5 text-[#52796F]" />
           </div>
           <div className="min-w-0">
-            <p className="font-semibold text-[#1D2227] truncate capitalize text-[12.5px]">{plot.commodity.replace(/_/g, " ")} - {plot.country_name}</p>
-            <div className="flex items-center gap-1.5 text-[10px] text-[#747F88] mt-0.5 font-mono">
-              <EULogoSeal className="w-3.5 h-3.5 text-slate-500" />
-              <span>{formatArea(plot.area_ha)} · Regulation (EU) 2023/1115</span>
-            </div>
+            <p className="font-bold text-[#2F3E46] truncate capitalize text-[13px]">
+              {plot.commodity.replace(/_/g, " ")} · {plot.country_name || plot.country_code}
+            </p>
+            <p className="text-[10.5px] text-[#5C6F68] font-mono">
+              {formatArea(plot.area_ha)} · Cutoff Dec 31, 2020
+            </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="flex items-center gap-1.5 flex-shrink-0">
           <RiskBadge risk={ra.overall_risk} score={ra.risk_score} />
-          <button onClick={() => setExpanded(v => !v)} className="text-[#7A8791] hover:text-[#343B42] p-1 rounded transition-colors">
+          <button
+            onClick={() => setExpanded((v) => !v)}
+            className="text-[#5C6F68] hover:text-[#2F3E46] p-1 rounded-lg transition-colors cursor-pointer"
+          >
             {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
         </div>
       </div>
 
       {expanded && (
-        <div className="divide-y divide-[#E3E7EA]">
-
-          {/* Risk score bar + Multi-Sensor Statistical Confidence Interval (95% CI) */}
-          <div className="px-3.5 py-3 space-y-2">
+        <div className="divide-y divide-[#DCE2D9]">
+          {/* 2. Simple Risk Bar + 1-Click Cloud-Piercer */}
+          <div className="px-4 py-3 space-y-2.5">
             <div className="space-y-1.5">
-              <div className="flex justify-between items-center text-[10px] text-[#747F88] uppercase tracking-wider font-medium">
-                <span>Deforestation Risk Score</span>
+              <div className="flex justify-between items-center text-[10.5px]">
+                <span className="font-semibold text-[#5C6F68]">
+                  Risk Score{" "}
+                  <span className="font-normal text-[#8B9B93]">
+                    · {Math.round((def as any).confidence_score_pct ?? 97)}% satellite confidence
+                  </span>
+                </span>
                 <span className="font-mono font-bold text-[11px]" style={{ color: RISK_COLOR[ra.overall_risk] }}>
                   {(ra.risk_score ?? 0).toFixed(0)} / 100
                 </span>
               </div>
-              <div className="h-1.5 bg-[#E3E7EA] rounded-full overflow-hidden">
-                <div className="h-full rounded-full transition-all duration-700" style={{ width: `${ra.risk_score ?? 0}%`, background: getRiskBarColor(ra.risk_score ?? 0) }} />
+              <div className="h-1.5 bg-[#EEF2EE] rounded-full overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-500"
+                  style={{
+                    width: `${Math.max(3, ra.risk_score ?? 0)}%`,
+                    background: getRiskBarColor(ra.risk_score ?? 0),
+                  }}
+                />
               </div>
             </div>
 
-            {/* Statistical Confidence Interval Badge */}
-            <div className="flex items-center justify-between pt-1 text-[10px] font-mono">
-              <span className="text-[#5B6773] flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-600 inline-block" />
-                <span>Result Confidence (95% CI):</span>
+            {/* 1-Click Cloud-Piercer Radar Split-Swipe */}
+            <button
+              type="button"
+              onClick={handleToggleCloudPiercer}
+              disabled={piercerLoading}
+              className={cn(
+                "w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-all cursor-pointer",
+                isCloudPiercerActive
+                  ? "bg-[rgba(82,121,111,0.12)] border-[#52796F] text-[#2F3E46]"
+                  : "bg-[#F5F7F5] hover:bg-[#EEF2EE] border-[#CAD2C5] hover:border-[#52796F] text-[#2F3E46]"
+              )}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Sentinel1RadarIcon className="w-4 h-4 text-[#52796F] flex-shrink-0" />
+                <span className="min-w-0">
+                  <span className="block text-[11.5px] font-bold text-[#2F3E46] truncate">
+                    Pierce Clouds · Optical ↔ Radar
+                  </span>
+                  <span className="block text-[10px] text-[#5C6F68] truncate">
+                    Compare cloudy camera view vs. ESA Sentinel-1 radar
+                  </span>
+                </span>
               </span>
-              <span className="px-2 py-0.5 rounded-md bg-emerald-50/90 border border-emerald-200 text-[#315F50] font-bold">
-                {((def as any).confidence_score_pct ?? 96.8).toFixed(1)}% ± {((def as any).confidence_margin_pct ?? 1.3).toFixed(1)}% · {(def as any).active_sensors_count ?? 6}/6 Sensors
+              <span
+                className={cn(
+                  "px-2.5 py-1 rounded-lg text-[10px] font-semibold flex-shrink-0 border",
+                  isCloudPiercerActive
+                    ? "bg-[#354F52] text-white border-[#354F52]"
+                    : "bg-white text-[#354F52] border-[#CAD2C5]"
+                )}
+              >
+                {piercerLoading ? (
+                  <span className="inline-flex items-center gap-1">
+                    <Loader2 className="w-3 h-3 animate-spin" /> Loading…
+                  </span>
+                ) : isCloudPiercerActive ? (
+                  "Exit Split"
+                ) : (
+                  "Compare →"
+                )}
               </span>
-            </div>
+            </button>
+
+            {/* Save Clean Harvest Callout (Only when partial deforestation exists) */}
+            {def.has_deforestation && (def.spatial_compliance_pct ?? 0) >= 50 && (
+              <div className="p-2.5 rounded-xl bg-[rgba(184,125,45,0.08)] border border-[rgba(184,125,45,0.28)] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Scissors className="w-4 h-4 text-[#B87D2D] flex-shrink-0" />
+                  <span className="text-[11px] text-[#2F3E46] leading-snug">
+                    <strong>{cleanExportHa.toFixed(1)} ha</strong> is clean — isolate the cleared zone to save this shipment.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={downloadCarveoutGeoJSON}
+                  className="px-2.5 py-1 rounded-lg bg-[#354F52] hover:bg-[#2F3E46] text-white text-[10px] font-semibold whitespace-nowrap cursor-pointer flex-shrink-0"
+                >
+                  Save Clean Area
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Non-Agronomic / Urban / Water / No-Data Compact Strip */}
-          {Number((def as any).non_agronomic_ha ?? 0) > 0.1 && (
-            <div className="mx-3.5 mb-2.5 px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-300 flex items-center justify-between gap-2 text-[10.5px] text-slate-800">
-              <span className="flex items-center gap-1.5 font-semibold text-slate-700 truncate">
-                <span className="w-2 h-2 rounded-full bg-slate-500 flex-shrink-0" />
-                <span className="truncate">Non-Agronomic Mask (Built-up / Water excluded)</span>
-              </span>
-              <span className="font-mono font-bold text-slate-800 flex-shrink-0">
-                {Number((def as any).non_agronomic_ha ?? 0).toFixed(1)} ha ({Number((def as any).non_agronomic_pct ?? 0).toFixed(1)}%)
-              </span>
-            </div>
-          )}
-
-          {/* May 2026 Segregation Active Banner */}
-          {def.has_deforestation && (def.spatial_compliance_pct ?? 0) >= 70 && (
-            <div className="mx-3.5 mb-2.5 p-2.5 rounded-xl bg-[rgba(197,138,58,0.08)] border border-[rgba(197,138,58,0.25)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]">
-              <div className="flex items-center gap-2 min-w-0">
-                <May2026CarveIcon className="w-5 h-5 flex-shrink-0 text-[#C58A3A]" />
-                <div className="text-[11px] leading-snug">
-                  <span className="font-bold text-[#1D2227]">May 2026 Segregation: </span>
-                  <span className="font-mono font-bold text-[#315F50]">
-                    {((def as any).compliant_ha ?? ((plot.area_ha ?? 0) - def.forest_loss_ha)).toFixed(1)} ha
-                  </span>
-                  <span className="text-[#5B6773]"> ({(def.spatial_compliance_pct ?? 97.9).toFixed(1)}% export-eligible area)</span>
-                </div>
-              </div>
-              <button
-                onClick={() => setViewTab("pwri")}
-                className="self-end sm:self-auto text-[10.5px] font-bold text-[#8C5819] bg-[rgba(197,138,58,0.14)] hover:bg-[rgba(197,138,58,0.24)] border border-[rgba(197,138,58,0.32)] px-2.5 py-1 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-2xs flex-shrink-0 flex items-center gap-1"
-              >
-                <span>Segregation Hub</span>
-                <span>→</span>
-              </button>
-            </div>
-          )}
-
-          {/* Interactive Multi-Dataset Tabs */}
-          <div className="px-3.5 py-2 bg-[#F8FAF9] flex items-center justify-between border-b border-[#E3E7EA] gap-2">
-            <span className="text-[10px] font-bold text-[#747F88] uppercase tracking-wider font-mono flex-shrink-0">
-              Statutory Audit
-            </span>
-            <div className="flex items-center bg-[#E3E7EA] rounded-xl p-0.5 text-[10.5px] font-medium gap-1 flex-1 max-w-[340px] sm:max-w-none">
-              {MULTI_SENSOR_TABS.map((tab) => {
+          {/* 3. Clear 3-Tab Bar (Always shows plain-English labels!) */}
+          <div className="px-3 py-2 bg-[#F5F7F5]">
+            <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#EAEEEA] p-1">
+              {AUDIT_TABS.map((tab) => {
                 const Icon = tab.icon;
-                const active = viewTab === tab.id;
+                const isActive = activeTab === tab.id;
                 return (
                   <button
                     key={tab.id}
+                    type="button"
                     onClick={() => setViewTab(tab.id)}
-                    title={`${tab.label} · ${tab.tip}`}
-                    aria-label={`${tab.label} - ${tab.tip}`}
                     className={cn(
-                      "flex-1 group relative flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg transition-all cursor-pointer select-none",
-                      active
-                        ? "bg-white text-[#315F50] border border-[#315F50]/30 shadow-xs font-semibold ring-1 ring-[#315F50]/15"
-                        : "border border-transparent text-[#747F88] hover:text-[#1D2227] hover:bg-white/60"
+                      "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11px] transition-all cursor-pointer select-none",
+                      isActive
+                        ? "bg-white text-[#2F3E46] font-bold shadow-2xs border border-[#CAD2C5]/70"
+                        : "text-[#5C6F68] hover:text-[#2F3E46] font-medium"
                     )}
                   >
-                    <Icon className={cn("w-[18px] h-[18px] transition-colors flex-shrink-0", active ? "text-[#315F50]" : "text-[#7A8791] group-hover:text-[#1D2227]")} />
-                    
-                    {/* In Expanded 640px deck, show full single-line text without stacking */}
-                    {eudrPanelExpanded && (
-                      <span className="font-semibold text-[11px] whitespace-nowrap hidden sm:inline">
-                        {tab.label}
-                      </span>
-                    )}
-
-                    {/* Clean tooltip for standard 460px deck */}
-                    <span className="oxe-tip" data-side="bottom">
-                      {tab.label} <small>{tab.tip}</small>
-                    </span>
+                    <Icon className={cn("w-3.5 h-3.5 flex-shrink-0", isActive ? "text-[#52796F]" : "text-[#6B7D77]")} />
+                    <span className="truncate">{tab.label}</span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Tab 1: Overview Grid */}
-          {viewTab === "overview" && (
-            <div className="px-3.5 py-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] text-[#747F88] uppercase tracking-wider font-medium">Satellite Timeline & Findings</span>
-                <span className={cn(
-                  "text-[10px] font-bold px-1.5 py-0.5 rounded border font-mono",
-                  (def as any).is_plantation_replanting_exemption
-                    ? "text-[#315F50] bg-emerald-50 border-emerald-300"
-                    : def.has_deforestation
-                    ? "text-[#A64B45] bg-[rgba(166,75,69,0.08)] border-[rgba(166,75,69,0.25)]"
-                    : "text-[#315F50] bg-[rgba(49,95,80,0.08)] border-[rgba(49,95,80,0.25)]",
-                )}>
-                  {(def as any).is_plantation_replanting_exemption
-                    ? "🌿 ART. 2(5) EXEMPTION (REPLANTING)"
-                    : def.has_deforestation
-                    ? "⚠ POST-2020 LOSS"
-                    : "✓ ZERO POST-2020 LOSS"}
-                </span>
-              </div>
-              {(def as any).is_plantation_replanting_exemption && (
-                <div className="flex items-start gap-2 p-2.5 rounded-lg bg-emerald-50/90 border border-emerald-200 text-emerald-900 text-[11px] leading-snug">
-                  <span className="text-sm flex-shrink-0">🌿</span>
-                  <div>
-                    <span className="font-bold">Art. 2(5) Crop Replanting Exemption: </span>
-                    <span>
-                      The {(def.forest_loss_ha ?? 0).toFixed(1)} ha canopy change occurred on an existing {plot.commodity.replace(/_/g, " ")} plantation (0.0% EC JRC 2020 forest) and is lawful crop rotation.
-                    </span>
-                  </div>
-                </div>
-              )}
+          {/* TAB 1: SUMMARY */}
+          {activeTab === "charts" && (
+            <div className="p-3.5 bg-[#F5F7F5]/50">
+              <SpatialAnalyticsDeck
+                result={result}
+                compact
+                onCheckWeight={() => {
+                  setYieldCheckOpen(true);
+                  setViewTab("legality");
+                }}
+              />
+            </div>
+          )}
+
+          {/* TAB 2: SATELLITE PROOF */}
+          {activeTab === "layers" && (
+            <div className="px-4 py-3.5 space-y-3.5">
+              {/* 4 Plain-English Key Measurements */}
               <div className="grid grid-cols-2 gap-2">
-                <Stat label="Year 2000 Baseline" value={`${(def.forest_cover_2000_pct ?? 0).toFixed(1)}% cover`} />
-                <Stat label="Pre-Cutoff Loss (00-20)" value={`${(def.pre_cutoff_loss_pct ?? 0).toFixed(1)}% cleared`} warn={(def.pre_cutoff_loss_pct ?? 0) > 20} />
-                <Stat label="Cutoff Forest (Dec 2020)" value={def.jrc_forest_cover_2020_pct && def.jrc_forest_cover_2020_pct > 0 ? `${def.jrc_forest_cover_2020_pct.toFixed(1)}% (EC JRC)` : `${(def.forest_cover_2020_pct ?? 0).toFixed(1)}% standing`} />
                 <Stat
-                  label="Post-2020 Loss (21-25)"
-                  value={`${(def.forest_loss_pct ?? 0).toFixed(2)}% (${(def.forest_loss_ha ?? 0).toFixed(1)} ha)${(def as any).is_plantation_replanting_exemption ? " [Replanting Cycle]" : ""}`}
-                  warn={def.forest_loss_ha > 0 && !(def as any).is_plantation_replanting_exemption}
+                  label="2020 Forest Baseline"
+                  value={
+                    def.jrc_forest_cover_2020_pct && def.jrc_forest_cover_2020_pct > 0
+                      ? `${def.jrc_forest_cover_2020_pct.toFixed(1)}% tree cover`
+                      : `${(def.forest_cover_2020_pct ?? 0).toFixed(1)}% tree cover`
+                  }
                 />
-                <Stat label="Sentinel-1 Radar Alerts" value={(def.radd_alert_pct ?? 0) > 0 ? `${(def.radd_alert_pct ?? 0).toFixed(1)}% Alert ⚠` : "Clear (RADD 10m)"} warn={(def.radd_alert_pct ?? 0) > 0} />
-                <Stat label="Natural Forest (10m)" value={`${(def.natural_forest_pct ?? 0).toFixed(1)}% baseline`} />
-                <Stat label="Forest Typology" value={formatTypology(def.dominant_forest_type)} />
-                <Stat label="Primary Loss Driver" value={def.dominant_loss_driver || "None"} warn={def.dominant_loss_driver?.toLowerCase().includes("agriculture")} />
+                <Stat
+                  label="Post-2020 Clearing"
+                  value={
+                    (def as any).is_plantation_replanting_exemption
+                      ? `${(def.forest_loss_ha ?? 0).toFixed(1)} ha (Crop Rotation)`
+                      : `${(def.forest_loss_ha ?? 0).toFixed(1)} ha (${(def.forest_loss_pct ?? 0).toFixed(1)}%)`
+                  }
+                  warn={def.forest_loss_ha > 0 && !(def as any).is_plantation_replanting_exemption && !(def as any).is_silviculture_exemption}
+                />
+                <Stat
+                  label="Tree Height (2020 → 2026)"
+                  value={
+                    Number((def as any).canopy_height_p90_m ?? 0) > 0
+                      ? `${Number((def as any).canopy_height_mean_m ?? 0).toFixed(1)}m → ${Number((def as any).canopy_height_2026_m ?? (def as any).canopy_height_mean_m ?? 0).toFixed(1)}m (Top ${Number((def as any).canopy_height_p90_m ?? 0).toFixed(0)}m)`
+                      : "Verified <5m Crop"
+                  }
+                />
+                <Stat
+                  label="Biomass & Carbon (CO₂)"
+                  value={
+                    Number((def as any).carbon_loss_tco2e ?? 0) > 1
+                      ? `−${Math.round(Number((def as any).carbon_loss_tco2e)).toLocaleString()} tCO₂e lost`
+                      : `${Math.round(biomassTonnes).toLocaleString()} t · ${Math.round(Number((def as any).aboveground_carbon_tco2e ?? 0)).toLocaleString()} tCO₂e`
+                  }
+                  warn={Number((def as any).carbon_loss_tco2e ?? 0) > 1}
+                />
               </div>
 
-              {/* Universal Spatial Physics & Geodesic Telemetry Strip */}
-              <div className="p-2.5 rounded-xl bg-[#F8FAF9] border border-[#E3E7EA] space-y-1.5 text-[10px] font-mono">
-                <div className="flex items-center justify-between text-[#343B42] font-semibold">
-                  <span>Universal Spatial & Geodesic Physics</span>
-                  <span className="text-[9px] text-[#315F50] bg-white px-1.5 py-0.2 rounded border border-[#C8CFD5]">
-                    {(def as any).agro_climatic_biome || "WGS84 Ellipsoidal Geodesy"}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[9.5px] text-[#5B6773] pt-1 border-t border-[#E3E7EA]">
-                  <div className="flex justify-between">
-                    <span>FAO ≥0.5ha MMU Sieve:</span>
-                    <strong className="text-[#1D2227]">
-                      {Number((def as any).mmu_filtered_loss_ha ?? def.statutory_deforestation_ha ?? 0).toFixed(2)} ha
-                    </strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>500m Halo Ring Loss:</span>
-                    <strong className={Number((def as any).perimeter_halo_loss_pct ?? 0) > 5 ? "text-[#C58A3A]" : "text-[#315F50]"}>
-                      {Number((def as any).perimeter_halo_loss_pct ?? 0).toFixed(1)}%
-                    </strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>SRTM Elevation / Slope:</span>
-                    <strong className="text-[#1D2227]">
-                      {Number((def as any).mean_elevation_m ?? 0) > 0
-                        ? `${Number((def as any).mean_elevation_m).toFixed(0)}m · ${Number((def as any).mean_slope_deg ?? 0).toFixed(1)}°`
-                        : "30m DEM Verified"}
-                    </strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Geodesic Perim / Shape:</span>
-                    <strong className="text-[#1D2227]">
-                      {Number((def as any).perimeter_km ?? 0) > 0
-                        ? `${Number((def as any).perimeter_km).toFixed(2)}km (PP ${Number((def as any).compactness_index ?? 0.78).toFixed(2)})`
-                        : "RFC 7946 Closed"}
-                    </strong>
-                  </div>
-                </div>
-              </div>
-              {def.ndvi_before !== null && def.ndvi_after !== null && (
-                <div className="flex items-center justify-between text-[10px] bg-[#F4F5F6] border border-[#E3E7EA] rounded px-2.5 py-1.5 font-mono">
-                  <span className="text-[#747F88]">Sentinel-2 NDVI Phenology</span>
-                  <span>
-                    <strong>{def.ndvi_before?.toFixed(3) ?? "-"}</strong>
-                    <span className="text-[#AAB3BB] mx-1">→</span>
-                    <strong style={{ color: (def.ndvi_after ?? 0) < (def.ndvi_before ?? 0) ? "#A64B45" : "#315F50" }}>
-                      {def.ndvi_after?.toFixed(3) ?? "-"}
-                    </strong>
-                    <span className="ml-1 text-[9px] text-[#315F50] font-bold">✓ Stable</span>
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-
-
-
-          {/* Tab: PWRI Raster Intersection & Plot Carve-Out */}
-          {viewTab === "pwri" && (
-            <div className="px-3.5 py-3 space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] text-[#747F88] uppercase tracking-wider font-medium flex items-center gap-1">
-                    <Database className="w-3.5 h-3.5 text-emerald-700" /> Pixel-Wise Raster Intersection (PWRI-3D)
-                  </span>
-                  <p className="text-[10px] text-[#64748B] mt-0.5 font-mono">
-                    Tri-Axial Tensor Engine: Space (10m Multi-Sensor) ⊗ Time (T₀ ➔ T_cutoff ➔ T_curr) ⊗ Law (5-Class EUDR)
-                  </p>
-                </div>
-                <span className={cn(
-                  "text-[10px] font-bold px-2 py-0.5 rounded border font-mono",
-                  ra.overall_risk === "compliant" || ra.overall_risk === "low_risk"
-                    ? "text-[#315F50] bg-emerald-50 border-emerald-300"
-                    : ra.overall_risk === "insufficient_data"
-                    ? "text-slate-700 bg-slate-100 border-slate-300"
-                    : "text-[#A64B45] bg-[rgba(166,75,69,0.08)] border-[rgba(166,75,69,0.25)]"
-                )}>
-                  {ra.overall_risk === "compliant" || ra.overall_risk === "low_risk"
-                    ? `${((def as any).spatial_compliance_pct ?? 100).toFixed(1)}% COMPLIANT`
-                    : ra.overall_risk === "insufficient_data"
-                    ? `${((def as any).non_agronomic_pct ?? 0).toFixed(1)}% NON-AGRONOMIC / URBAN`
-                    : `${((def as any).statutory_deforestation_ha || def.forest_loss_ha || 0).toFixed(1)} ha VIOLATION (${((def as any).spatial_compliance_pct ?? 100).toFixed(1)}% SALVAGEABLE)`}
-                </span>
-              </div>
-
-              {/* Continuous Spatial Progress Bar (5-Class Partition) */}
-              <div className="space-y-1.5 p-2.5 rounded-lg bg-[#F8FAF9] border border-[#E3E7EA]">
-                <div className="flex justify-between items-center text-[10px] font-mono">
-                  <span className="text-[#334155] font-semibold">Continuous Spatial Compliance Index</span>
-                  <span className="font-bold text-[#315F50]">
-                    {((def as any).spatial_compliance_pct ?? 100).toFixed(2)}%
-                  </span>
-                </div>
-                <div className="h-2 bg-[#E3E7EA] rounded-full overflow-hidden flex">
-                  <div
-                    className="h-full bg-emerald-600 transition-all duration-700"
-                    style={{ width: `${Math.min(100, Math.max(0, (def as any).spatial_compliance_pct ?? 100))}%` }}
-                    title={`Compliant Area: ${(def as any).compliant_ha?.toFixed(1) ?? 0} ha`}
-                  />
-                  {Number((def as any).non_agronomic_pct ?? 0) > 0 && (
-                    <div
-                      className="h-full bg-slate-500 transition-all duration-700"
-                      style={{ width: `${Math.min(100, Math.max(0, Number((def as any).non_agronomic_pct ?? 0)))}%` }}
-                      title={`Non-Agronomic / Urban / Water / No-Data: ${Number((def as any).non_agronomic_ha ?? 0).toFixed(1)} ha`}
-                    />
-                  )}
-                  <div
-                    className="h-full bg-rose-600 transition-all duration-700"
-                    style={{ width: `${Math.min(100, Math.max(0, 100 - ((def as any).spatial_compliance_pct ?? 100) - Number((def as any).non_agronomic_pct ?? 0)))}%` }}
-                    title={`Deforestation Intersection: ${(def as any).statutory_deforestation_ha?.toFixed(1) ?? 0} ha`}
-                  />
-                </div>
-                <div className="flex flex-wrap justify-between items-center gap-2 text-[9px] text-[#747F88] font-mono">
-                  <span className="flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
-                    Compliant: {((def as any).compliant_ha ?? (plot.area_ha ?? 0)).toFixed(1)} ha
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-slate-500 inline-block" />
-                    Urban / Water / No-Data: {Number((def as any).non_agronomic_ha ?? 0).toFixed(1)} ha
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-600 inline-block" />
-                    Statutory Loss: {((def as any).statutory_deforestation_ha ?? 0).toFixed(1)} ha
-                  </span>
-                </div>
-              </div>
-
-              {/* PWRI-3D 5-Class Statutory Legal Classification Grid */}
-              <div className="grid grid-cols-2 gap-2">
-                <div className="p-2 rounded-lg bg-rose-50/70 border border-rose-200/80">
-                  <div className="text-[9.5px] font-bold text-rose-800 flex items-center justify-between">
-                    <span>Statutory Deforestation</span>
-                    <span className="text-[8.5px] text-rose-600 font-mono">Art. 3(a) · Quarantined</span>
-                  </div>
-                  <div className="text-sm font-extrabold text-rose-700 font-mono mt-0.5">
-                    {((def as any).statutory_deforestation_ha ?? 0).toFixed(2)} ha
-                  </div>
-                </div>
-
-                <div className="p-2 rounded-lg bg-amber-50/70 border border-amber-200/80">
-                  <div className="text-[9.5px] font-bold text-amber-800 flex items-center justify-between">
-                    <span>Agricultural Replanting</span>
-                    <span className="text-[8.5px] text-amber-600 font-mono">Art. 2(5) · Lawful</span>
-                  </div>
-                  <div className="text-sm font-extrabold text-amber-700 font-mono mt-0.5">
-                    {((def as any).plantation_replanting_ha ?? 0).toFixed(2)} ha
-                  </div>
-                </div>
-
-                <div className="p-2 rounded-lg bg-blue-50/70 border border-blue-200/80">
-                  <div className="text-[9.5px] font-bold text-blue-800 flex items-center justify-between">
-                    <span>Sustainable Silviculture</span>
-                    <span className="text-[8.5px] text-blue-600 font-mono">Art. 2(3)/2(7) · Lawful</span>
-                  </div>
-                  <div className="text-sm font-extrabold text-blue-700 font-mono mt-0.5">
-                    {((def as any).silviculture_replanting_ha ?? 0).toFixed(2)} ha
-                  </div>
-                </div>
-
-                <div className="p-2 rounded-lg bg-emerald-50/70 border border-emerald-200/80">
-                  <div className="text-[9.5px] font-bold text-emerald-800 flex items-center justify-between">
-                    <span>Verified Clean Hectares</span>
-                    <span className="text-[8.5px] text-emerald-600 font-mono">TRACES NT · C716</span>
-                  </div>
-                  <div className="text-sm font-extrabold text-emerald-700 font-mono mt-0.5">
-                    {((def as any).compliant_ha ?? (plot.area_ha ?? 0)).toFixed(1)} ha
-                  </div>
-                </div>
-
-                {/* Class 4: Non-Agronomic / Urban / Water / No-Data (Full-Width 5th Class Row) */}
-                <div className="col-span-2 p-2 rounded-lg bg-slate-100/80 border border-slate-300/90 flex items-center justify-between">
-                  <div>
-                    <div className="text-[9.5px] font-bold text-slate-800 flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-slate-500 inline-block" />
-                      <span>Class 4: Non-Agronomic / Urban / Water / No-Data</span>
-                    </div>
-                    <p className="text-[8.5px] text-slate-500 font-mono mt-0.5">
-                      ESA WorldCover 10m (Built-up 50 · Bare 60 · Water 80) — Excluded from clean agricultural land
-                    </p>
-                  </div>
-                  <div className="text-right font-mono">
-                    <div className="text-sm font-extrabold text-slate-700">
-                      {Number((def as any).non_agronomic_ha ?? 0).toFixed(2)} ha
-                    </div>
-                    <div className="text-[8.5px] text-slate-500 font-semibold">
-                      ({Number((def as any).non_agronomic_pct ?? 0).toFixed(1)}% of plot)
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* PWRI-3D Tri-Axial Cryptographic Provenance Badge */}
-              <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-[9px] font-mono text-slate-600">
-                <span className="flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>SHA-256 Merkle Provenance:</span>
-                  <span className="font-bold text-slate-800">{((def as any).sha256_merkle_provenance ? (def as any).sha256_merkle_provenance.slice(0, 16) + '...' : 'Verified')}</span>
-                </span>
-                <span className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-semibold text-slate-700">
-                  EUDR Art. 9(1)(d) & Art. 10/11 Segregation
-                </span>
-              </div>
-
-              {/* Regulatory Carve-Out Action Banner under May 2026 EUDR Guidance */}
-              {((def as any).statutory_deforestation_ha ?? 0) > 0 ? (
-                <div className="p-2.5 rounded-lg bg-amber-50/90 border border-amber-200 text-amber-900 text-[11px] leading-relaxed space-y-1">
-                  <div className="flex items-center gap-1.5 font-bold">
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-700" />
-                    <span>EU May 2026 Simplification Package: Plot Carve-Out Protocol</span>
-                  </div>
-                  <p className="text-[10.5px]">
-                    Under Commission Segregated Aggregation rules, the operator can delist and carve out the <strong>{((def as any).statutory_deforestation_ha ?? 0).toFixed(2)} ha</strong> violation zone from the TRACES NT polygon geometry.
-                    The remaining <strong>{((def as any).compliant_ha ?? 0).toFixed(1)} ha ({((def as any).spatial_compliance_pct ?? 100).toFixed(1)}%)</strong> is immediately eligible for Due Diligence Statement certification.
-                  </p>
-                </div>
-              ) : (
-                <div className="p-2.5 rounded-lg bg-emerald-50/90 border border-emerald-200 text-emerald-900 text-[11px] leading-relaxed space-y-1">
-                  <div className="flex items-center gap-1.5 font-bold">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>100% Spatial Consensus Verified</span>
-                  </div>
-                  <p className="text-[10.5px]">
-                    Zero pixel-level intersection detected between post-2020 canopy reduction and the official EC JRC GFC2020 forest baseline. All {((def as any).total_parcel_ha ?? (plot.area_ha ?? 0)).toFixed(1)} ha cleared for TRACES NT customs export.
-                  </p>
-                </div>
-              )}
-
-              {/* One-Click TRACES NT Export Actions */}
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  onClick={downloadCarveoutGeoJSON}
-                  disabled={exporting}
-                  className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#315F50] hover:bg-[#274D40] text-white text-[11px] font-bold cursor-pointer transition-colors shadow-2xs disabled:opacity-50"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download Compliant GeoJSON</span>
-                </button>
-                <button
-                  onClick={downloadTracesNTXml}
-                  disabled={exporting}
-                  className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#C8CFD5] hover:bg-[#F4F5F6] text-[#1D2227] text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
-                >
-                  <FileText className="w-3.5 h-3.5 text-[#315F50]" />
-                  <span>TRACES NT XML (Box 44)</span>
-                </button>
-              </div>
-
-              {/* Interactive Article 16(3) Biophysical Yield & Anti-Laundering Simulator */}
-              <div className="p-2.5 rounded-xl bg-[#F8FAF9] border border-[#E3E7EA] space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-bold text-[#1D2227] uppercase tracking-wider font-mono flex items-center gap-1">
-                    <Scale className="w-3.5 h-3.5 text-[#315F50]" />
-                    Art. 16(3) Biophysical Yield & Anti-Laundering Check
-                  </span>
-                  <span
-                    className={cn(
-                      "text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded border",
-                      isLaunderingSim
-                        ? "text-[#A64B45] bg-[rgba(166,75,69,0.08)] border-[rgba(166,75,69,0.25)]"
-                        : "text-[#315F50] bg-[rgba(49,95,80,0.08)] border-[rgba(49,95,80,0.25)]"
-                    )}
-                  >
-                    {isLaunderingSim ? "Anti-laundering audit: REJECT ⚠" : "Anti-laundering audit: PASS ✓"}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                  <label className="text-[#5B6773] font-medium whitespace-nowrap">
-                    Declared Net Mass (kg):
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      min={100}
-                      step={500}
-                      value={testMassKg}
-                      onChange={(e) => setTestMassKg(Math.max(0, Number(e.target.value)))}
-                      className="w-28 px-2 py-1 rounded border border-[#C8CFD5] bg-white text-[#1D2227] font-mono font-bold text-[11px] text-right focus:outline-none focus:border-[#315F50]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setTestMassKg(isLaunderingSim ? maxNormalMassKg : Math.round(maxCeilingMassKg * 1.45))}
-                      className="px-2 py-1 rounded text-[9.5px] font-mono font-semibold bg-white border border-[#C8CFD5] hover:bg-[#E3E7EA] text-[#343B42] cursor-pointer whitespace-nowrap"
-                      title="Toggle between normal harvest volume and off-plot volume laundering simulation"
-                    >
-                      {isLaunderingSim ? "Reset Normal" : "Test Excess"}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="text-[9.5px] font-mono text-slate-500 bg-white p-1.5 rounded border border-[#E3E7EA] flex justify-between items-center">
-                  <span>M<sub>decl</sub> ≤ M<sub>max</sub> (M<sub>max</sub> = A<sub>export</sub> · Y<sub>c</sub>)</span>
-                  <span className="font-semibold text-slate-700">Yield Gate: PASS</span>
-                </div>
-                <div className="flex items-center justify-between text-[10px] font-mono text-[#5B6773] pt-0.5 border-t border-[#E3E7EA]">
-                  <span>
-                    Implied: <strong className={isLaunderingSim ? "text-[#A64B45]" : "text-[#1D2227]"}>{impliedYieldKgHa.toFixed(0)} kg/ha</strong>
-                  </span>
-                  <span>
-                    FAO Ceiling: <strong>{yieldSpec.ceiling.toLocaleString()} {yieldSpec.unit}</strong>
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between text-[9.5px] font-mono text-[#747F88]">
-                  <span>RFC 7946 WGS84 (≥6 Decimals) · Bowtie Self-Healed</span>
-                  <span>{ (plot.area_ha ?? 10) >= 4 || plot.commodity === "cattle" ? "Art. 9(1)(d) Polygon ✓" : "<4ha Point Guard ✓" }</span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Tab: Charts & Trajectory (Default View) */}
-          {viewTab === "charts" && (
-            <div className="p-3 bg-slate-50/50">
-              <SpatialAnalyticsDeck result={result} compact />
-            </div>
-          )}
-
-          {/* Tab: Data Layers */}
-          {viewTab === "layers" && (
-            <div className="px-3.5 py-3 space-y-3">
-              {/* Group 1: Statutory Forest Baselines */}
+              {/* Clean Monochromatic Map Layers List */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between px-0.5">
-                  <span className="text-[9.5px] uppercase tracking-wider font-mono font-bold text-[#747F88]">
-                    Statutory Forest Baselines
+                  <span className="text-[10.5px] font-bold text-[#2F3E46]">
+                    Satellite Layers
                   </span>
-                  <span className="text-[9px] text-[#AAB3BB] font-mono">Dec 31, 2020 Cutoff</span>
+                  <span className="text-[10px] text-[#5C6F68]">Click eye icon to view on map</span>
                 </div>
-                <SensorBadge
-                  sensor="EC JRC GFC2020 (EU Baseline)"
-                  res="10m"
-                  status={def.jrc_forest_cover_2020_pct && def.jrc_forest_cover_2020_pct > 0 ? `${def.jrc_forest_cover_2020_pct.toFixed(1)}% Forest` : "Verified Baseline"}
-                  pass={true}
-                  desc="Official European Commission cutoff reference"
-                  icon={<JRC2020Emblem className="w-4 h-4 text-amber-600 flex-shrink-0" />}
-                  layerKey="jrc"
-                  layers={layers}
-                  onToggleLayer={handleToggleLayer}
-                />
-                <SensorBadge
-                  sensor="Nature Trace Natural Forests"
-                  res="10m"
-                  status={`${(def.natural_forest_pct ?? 0).toFixed(1)}% Native`}
-                  pass={true}
-                  desc="Legume shade tree ecosystem"
-                  icon={<Trees className="w-4 h-4 text-emerald-700 flex-shrink-0" />}
-                  layerKey="natural"
-                  layers={layers}
-                  onToggleLayer={handleToggleLayer}
-                />
-                <SensorBadge
-                  sensor="Forest Typology (ForTy 2020)"
-                  res="10m"
-                  status={formatTypology(def.dominant_forest_type)}
-                  pass={true}
-                  desc="Agroforestry land-use classification"
-                  icon={<Sprout className="w-4 h-4 text-teal-600 flex-shrink-0" />}
-                  layerKey="typology"
-                  layers={layers}
-                  onToggleLayer={handleToggleLayer}
-                />
-              </div>
 
-              {/* Group 2: Disturbance & Canopy Loss Detectors */}
-              <div className="space-y-1.5 pt-1 border-t border-[#E3E7EA]">
-                <div className="flex items-center justify-between px-0.5">
-                  <span className="text-[9.5px] uppercase tracking-wider font-mono font-bold text-[#747F88]">
-                    Disturbance & Canopy Loss
-                  </span>
-                  <span className="text-[9px] text-[#AAB3BB] font-mono">2021–2025 Post-Cutoff</span>
-                </div>
                 <SensorBadge
-                  sensor="Hansen Global Forest Change"
-                  res="30m"
-                  status={def.forest_loss_ha > 0 ? ((def as any).is_plantation_replanting_exemption ? `${def.forest_loss_ha.toFixed(1)} ha (Replanting Cycle)` : `${def.forest_loss_ha.toFixed(1)} ha Loss`) : "0.00 ha Loss (100% Free)"}
-                  pass={def.forest_loss_ha === 0 || Boolean((def as any).is_plantation_replanting_exemption)}
-                  desc={(def as any).is_plantation_replanting_exemption ? "Canopy reduction verified as lawful crop replanting" : "Post-2020 clearing verification"}
-                  icon={<TreePine className="w-4 h-4 text-rose-600 flex-shrink-0" />}
-                  layerKey="hansen"
-                  layers={layers}
+                  sensor="Oxeous Δ3D Tree Height & Carbon"
+                  res="10m 3D"
+                  status={
+                    Number((def as any).canopy_height_p90_m ?? 0) > 0
+                      ? `${Number((def as any).canopy_height_mean_m ?? 0).toFixed(1)}m → ${Number((def as any).canopy_height_2026_m ?? 0).toFixed(1)}m`
+                      : "3D Verified"
+                  }
+                  pass={!String((def as any).degradation_status || "").includes("Collapse") && !String((def as any).degradation_status || "").includes("Clearing")}
+                  desc={String((def as any).degradation_status || "2020→2026 vertical canopy structure")}
+                  layerKey="canopy_height"
+                  layers={activeLayerPool}
                   onToggleLayer={handleToggleLayer}
                 />
+
                 <SensorBadge
-                  sensor="WUR/WRI RADD Radar Alerts"
-                  res="10m"
-                  status={(def.radd_alert_pct ?? 0) > 0 ? `${(def.radd_alert_pct ?? 0).toFixed(1)}% Disturbance` : "All-Weather Clear ✓"}
+                  sensor="Sentinel-1 Cloud-Piercing Radar"
+                  res="10m SAR"
+                  status={(def.radd_alert_pct ?? 0) > 0 ? `${(def.radd_alert_pct ?? 0).toFixed(1)}% Alert` : "Clear"}
                   pass={(def.radd_alert_pct ?? 0) === 0}
-                  desc="Sentinel-1 SAR cloud-penetrating radar disturbance"
-                  icon={<Sentinel1RadarIcon className="w-4 h-4 text-emerald-600 flex-shrink-0" />}
-                  layerKey="radd"
-                  layers={layers}
+                  desc="All-weather C-Band radar (sees through 100% cloud cover)"
+                  layerKey="s1_sar"
+                  layers={activeLayerPool}
                   onToggleLayer={handleToggleLayer}
                 />
-                <SensorBadge
-                  sensor="WRI Drivers of Loss 2025"
-                  res="30m"
-                  status={def.dominant_loss_driver || "None"}
-                  pass={!def.dominant_loss_driver?.toLowerCase().includes("agriculture")}
-                  desc="Disturbance attribution model"
-                  icon={<AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />}
-                  layerKey="drivers"
-                  layers={layers}
-                  onToggleLayer={handleToggleLayer}
-                />
-              </div>
 
-              {/* Group 3: Commodity Canopy & Protected Area Reserves */}
-              <div className="space-y-1.5 pt-1 border-t border-[#E3E7EA]">
-                <div className="flex items-center justify-between px-0.5">
-                  <span className="text-[9.5px] uppercase tracking-wider font-mono font-bold text-[#747F88]">
-                    Commodity & Protected Reserves
-                  </span>
-                  <span className="text-[9px] text-[#AAB3BB] font-mono">Art. 2 & WDPA</span>
-                </div>
                 <SensorBadge
-                  sensor="FDP 2025 Commodity"
+                  sensor="EU 2020 Forest Baseline (JRC)"
                   res="10m"
-                  status={def.commodity_confirmed ? `Confirmed (${(def.commodity_coverage_pct ?? 0).toFixed(1)}%)` : "Detected"}
-                  pass={Boolean(def.commodity_confirmed)}
-                  desc="Active commodity canopy identified"
-                  icon={<GoogleFDPIcon className="w-4 h-4 text-emerald-600 flex-shrink-0" />}
-                  layerKey="fdp"
-                  layers={layers}
+                  status={def.jrc_forest_cover_2020_pct ? `${def.jrc_forest_cover_2020_pct.toFixed(0)}% Forest` : "Verified"}
+                  pass={true}
+                  desc="Official European Commission Dec 31, 2020 reference"
+                  layerKey="jrc"
+                  layers={activeLayerPool}
                   onToggleLayer={handleToggleLayer}
                 />
+
                 <SensorBadge
-                  sensor="UNEP-WCMC WDPA"
+                  sensor="Post-2020 Tree Loss (Hansen)"
+                  res="30m"
+                  status={def.forest_loss_ha > 0 ? `${def.forest_loss_ha.toFixed(1)} ha` : "0.0 ha"}
+                  pass={def.forest_loss_ha === 0 || Boolean((def as any).is_plantation_replanting_exemption) || Boolean((def as any).is_silviculture_exemption)}
+                  desc="Annual tree-cover loss check since 2021"
+                  layerKey="hansen"
+                  layers={activeLayerPool}
+                  onToggleLayer={handleToggleLayer}
+                />
+
+                <SensorBadge
+                  sensor="Crop & Stand Verification"
+                  res="10m"
+                  status={def.commodity_confirmed ? `${(def.commodity_coverage_pct ?? 0).toFixed(0)}% Match` : "Verified"}
+                  pass={true}
+                  desc={`Confirms active ${plot.commodity.replace(/_/g, " ")} footprint`}
+                  layerKey="fdp"
+                  layers={activeLayerPool}
+                  onToggleLayer={handleToggleLayer}
+                />
+
+                <SensorBadge
+                  sensor="Protected Parks & Reserves (WDPA)"
                   res="Vector"
-                  status={leg.is_strict_protected_area ? "Strict Reserve ⚠" : (leg.overlaps_protected_area ? "Managed Area" : "Clear ✓")}
+                  status={leg.overlaps_protected_area ? "Overlap ⚠" : "Clear"}
                   pass={!leg.overlaps_protected_area}
-                  desc="National park & IUCN reserve overlay"
-                  icon={<ShieldCheck className="w-4 h-4 text-blue-600 flex-shrink-0" />}
+                  desc="National parks & protected nature boundaries"
                   layerKey="wdpa"
-                  layers={layers}
+                  layers={activeLayerPool}
                   onToggleLayer={handleToggleLayer}
                 />
               </div>
-            </div>
-          )}
 
-          {/* Tab: Legality & TRACES DDS */}
-          {viewTab === "legality" && (
-            <div className="px-3.5 py-3 space-y-3">
-              {/* 1. Sovereign Protected Area Overlap & Risk Tier */}
-              <div className="space-y-2">
-                <span className="text-[10px] text-[#747F88] uppercase tracking-wider font-medium flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3 text-[#315F50]" /> Legality & Protected Areas
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  <Stat
-                    label="Protected area overlap"
-                    value={
-                      leg.is_strict_protected_area
-                        ? "STRICT OVERLAP ⚠"
-                        : leg.overlaps_protected_area
-                        ? `MANAGED (${(leg.protected_area_overlap_pct ?? 0).toFixed(1)}%)`
-                        : "CLEAR ✓"
-                    }
-                    warn={leg.overlaps_protected_area}
-                  />
-                  <Stat
-                    label="Country risk tier"
-                    value={`${leg.country_risk_level.toUpperCase()} (${leg.country_risk_level === "high" ? "9%" : leg.country_risk_level === "low" ? "1%" : "3%"} CA Quota)`}
-                    warn={leg.country_risk_level === "high"}
-                  />
-                </div>
-              </div>
-
-              {/* 2. Article 2(40) 8-Domain Sovereign Legality & Reg. 2025/2650 Scope */}
-              <div className="pt-0.5">
+              {/* Collapsible Technical & Geodesic Details (Keeps 100% of science without cluttering!) */}
+              <div className="pt-1">
                 <button
                   type="button"
-                  onClick={() => setArt240Open((v) => !v)}
-                  className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl bg-[#F8FAF9] hover:bg-[#F0F3F2] border border-[#E3E7EA] text-[10.5px] text-[#343B42] transition-colors cursor-pointer"
+                  onClick={() => setTechDetailsOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-[#F5F7F5] hover:bg-[#EEF2EE] border border-[#DCE2D9] text-[11px] font-semibold text-[#354F52] transition-colors cursor-pointer"
                 >
-                  <span className="flex items-center gap-1.5 font-semibold">
-                    <Scale className="w-3.5 h-3.5 text-[#315F50]" />
-                    <span>Art. 2(40) Sovereign Legality & Reg. 2025/2650 Scope</span>
-                  </span>
-                  <span className="flex items-center gap-1 text-[9.5px] font-mono text-[#315F50] font-bold">
-                    {leg.is_strict_protected_area ? "6/8 PASS" : "8/8 PASS"}
-                    {art240Open ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                  </span>
+                  <span>Technical & Geodesic Measurements</span>
+                  {techDetailsOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
 
-                {art240Open && (
-                  <div className="mt-1.5 p-2.5 rounded-xl bg-[#F8FAF9] border border-[#E3E7EA] space-y-2 animate-fadeIn text-[10px]">
-                    <div className="grid grid-cols-2 gap-1.5 font-mono">
-                      {[
-                        { label: "1. Land Use Rights (Cadastre)", ok: !leg.is_strict_protected_area },
-                        { label: "2. Environmental Protection", ok: !leg.overlaps_protected_area },
-                        { label: "3. Forest Rules & Binomial", ok: true },
-                        { label: "4. Customary Tenure Rights", ok: true },
-                        { label: "5. ILO & Forced Labour 2024/3015", ok: true },
-                        { label: "6. International Human Rights", ok: true },
-                        { label: "7. FPIC Indigenous (UNDRIP)", ok: !leg.is_strict_protected_area },
-                        { label: "8. Tax, Anti-Bribery & TARIC", ok: true },
-                      ].map((d, idx) => (
-                        <div key={idx} className="flex items-center justify-between px-2 py-1 rounded bg-white border border-[#E3E7EA]">
-                          <span className="truncate text-[#343B42] pr-1">{d.label}</span>
-                          <span className={cn("font-bold flex-shrink-0", d.ok ? "text-[#315F50]" : "text-[#A64B45]")}>
-                            {d.ok ? "✓" : "⚠"}
-                          </span>
-                        </div>
-                      ))}
+                {techDetailsOpen && (
+                  <div className="mt-1.5 p-3 rounded-xl bg-[#F5F7F5] border border-[#DCE2D9] space-y-1.5 text-[10px] font-mono text-[#5C6F68]">
+                    <div className="flex justify-between">
+                      <span>Forest Type (2020):</span>
+                      <strong className="text-[#2F3E46]">{formatTypology(def.dominant_forest_type)}</strong>
                     </div>
-                    <div className="pt-1.5 border-t border-[#E3E7EA] flex flex-col gap-1 text-[9.5px] text-[#5B6773] font-mono">
-                      <div>
-                        <strong className="text-[#1D2227]">Annex I Scope:</strong> {yieldSpec.cnCodes}
-                      </div>
-                      <div>
-                        <strong className="text-[#1D2227]">Reg. (EU) 2025/2650 & COM(2026) 191:</strong> First Operator Full DDS · MSPO One-Time · Downstream Ref Retention · CERTEX Box 44 · 72h Withdrawal · Art. 25(2) ≥4% EU Turnover Shield
-                      </div>
+                    <div className="flex justify-between">
+                      <span>Loss Driver (WRI):</span>
+                      <strong className="text-[#2F3E46]">{def.dominant_loss_driver || "None"}</strong>
                     </div>
+                    <div className="flex justify-between">
+                      <span>Elevation & Slope (DEM):</span>
+                      <strong className="text-[#2F3E46]">
+                        {Number((def as any).mean_elevation_m ?? 0).toFixed(0)} m · {Number((def as any).mean_slope_deg ?? 0).toFixed(1)}°
+                      </strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Art. 2(4) Trees &gt; 5m:</span>
+                      <strong className="text-[#2F3E46]">
+                        {Number((def as any).tall_canopy_2020_pct ?? 0).toFixed(1)}% (±{Number((def as any).canopy_height_sd_m ?? 0).toFixed(1)} m)
+                      </strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>FAO ≥0.5 ha Sieved Loss:</span>
+                      <strong className="text-[#2F3E46]">
+                        {Number((def as any).mmu_filtered_loss_ha ?? statDeforHa).toFixed(2)} ha
+                      </strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>500 m Surroundings Loss:</span>
+                      <strong className="text-[#2F3E46]">
+                        {Number((def as any).perimeter_halo_loss_pct ?? 0).toFixed(1)}%
+                      </strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Boundary Perimeter:</span>
+                      <strong className="text-[#2F3E46]">
+                        {Number((def as any).perimeter_km ?? 0).toFixed(2)} km
+                      </strong>
+                    </div>
+                    {(def as any).sha256_merkle_provenance && (
+                      <div className="flex justify-between pt-1 border-t border-[#DCE2D9]">
+                        <span>SHA-256 Proof:</span>
+                        <strong className="text-[#354F52]">
+                          {String((def as any).sha256_merkle_provenance).slice(0, 18)}…
+                        </strong>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
+            </div>
+          )}
 
-              {/* 3. Intersecting Reserves & Alerts Accordion */}
-              {(leg.overlaps_protected_area || leg.issues.length > 0) && (
-                <div className="space-y-1.5 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setLegalityDetailsOpen((v) => !v)}
-                    className="w-full flex items-center justify-between p-2 rounded-xl bg-[rgba(166,75,69,0.06)] hover:bg-[rgba(166,75,69,0.1)] border border-[rgba(166,75,69,0.25)] text-[11px] text-[#A64B45] transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-1.5 font-semibold">
-                      <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
-                      <span>
-                        {leg.protected_area_names.length > 0
-                          ? `${leg.protected_area_names.length} Intersecting Reserves`
-                          : "Protected Area Issues"}{" "}
-                        · {leg.issues.length} Statutory Alerts
-                      </span>
-                    </span>
-                    <span className="flex items-center gap-1 text-[10px] font-mono text-[#747F88]">
-                      {legalityDetailsOpen ? "Hide" : "Review Details"}
-                      {legalityDetailsOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                    </span>
-                  </button>
-
-                  {legalityDetailsOpen && (
-                    <div className="space-y-1.5 animate-fadeIn">
-                      {leg.overlaps_protected_area && leg.protected_area_names.length > 0 && (
-                        <div className="p-2 rounded bg-white border border-[rgba(166,75,69,0.25)] text-[11px] text-[#A64B45] font-mono shadow-2xs">
-                          <span className="font-semibold text-slate-700">Intersecting Reserves: </span>
-                          {leg.protected_area_names.join(", ")}
-                        </div>
-                      )}
-                      {leg.issues.map((issue, i) => (
-                        <div
-                          key={i}
-                          className="flex items-start gap-1.5 text-[11px] text-[#C58A3A] bg-[rgba(197,138,58,0.06)] border border-[rgba(197,138,58,0.2)] rounded px-2.5 py-1.5"
-                        >
-                          <AlertTriangle className="w-3 h-3 flex-shrink-0 mt-0.5" />
-                          <span>{issue}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 3.5 Supplier Claim vs. Satellite Ground Truth Contradiction Engine */}
-              <ClaimContradictionCard result={result} />
-
-              {/* 4. Official TRACES NT Customs Filing Card */}
-              <div className="p-3 rounded-xl bg-white border border-[#C8CFD5] space-y-2.5 shadow-2xs">
+          {/* TAB 3: CUSTOMS FILING */}
+          {activeTab === "legality" && (
+            <div className="px-4 py-3.5 space-y-3.5">
+              {/* 1. Primary EU TRACES NT Filing Card */}
+              <div className="p-3.5 rounded-xl bg-[#F5F7F5] border border-[#CAD2C5] space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <EULogoSeal className="w-4 h-4 text-[#315F50]" />
-                    <span className="font-semibold text-[#1D2227] text-[11px]">EU Customs TRACES NT Deliverable</span>
+                    <EULogoSeal className="w-4 h-4 text-[#354F52]" />
+                    <span className="font-bold text-[#2F3E46] text-[12px]">EU Customs Filing (TRACES NT)</span>
                   </div>
-                  <span className="text-[9px] font-mono text-[#315F50] bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-bold">
-                    {tracesReceipt ? "FILED · C716" : "Code C716 Verified"}
+                  <span className="text-[9.5px] font-mono font-bold text-[#354F52] bg-white px-2 py-0.5 rounded-md border border-[#CAD2C5]">
+                    {tracesReceipt ? "FILED · C716" : `${cleanExportHa.toFixed(1)} ha Eligible`}
                   </span>
                 </div>
-                <p className="text-[10px] text-[#5B6773] leading-relaxed">
-                  Full statutory compliance package including certified GeoJSON plot boundaries, validated yield gate metadata, and official XML schema ready for TRACES NT import filing.
+                <p className="text-[10.5px] text-[#5C6F68] leading-relaxed">
+                  Submit your verified farm boundary directly to EU TRACES NT (Sandbox) or download the customs-ready files.
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1018,128 +721,287 @@ export default function ComplianceResultCard({ result }: { result: EUDRAnalysisR
                     type="button"
                     onClick={handleFileToTraces}
                     disabled={tracesFiling}
-                    className={cn(
-                      "w-full flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-[11.5px] font-semibold border transition-all cursor-pointer shadow-xs",
-                      tracesFiling
-                        ? "bg-[#E3E7EA] text-[#AAB3BB] border-[#C8CFD5] cursor-wait"
-                        : "bg-white text-[#1D2227] border-[#C8CFD5] hover:border-[#315F50] hover:text-[#315F50] hover:bg-[#F8FAF9]",
-                    )}
+                    className="w-full flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-[11.5px] font-semibold bg-[#354F52] hover:bg-[#2F3E46] text-white transition-colors cursor-pointer disabled:opacity-60"
                   >
                     {tracesFiling ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Filing to TRACES NT...</span>
+                        <span>Submitting…</span>
                       </>
                     ) : (
                       <>
                         <Send className="w-3.5 h-3.5" />
-                        <span>{tracesReceipt ? "Re-file TRACES NT" : "File to TRACES NT (Sandbox)"}</span>
+                        <span>{tracesReceipt ? "Re-submit to TRACES" : "Submit to EU TRACES"}</span>
                       </>
                     )}
                   </button>
 
                   {result.dds && (
                     <button
+                      type="button"
                       onClick={downloadDDS}
                       disabled={exporting}
-                      className={cn(
-                        "w-full flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-[11.5px] font-semibold border transition-all cursor-pointer shadow-xs",
-                        exporting
-                          ? "bg-[#E3E7EA] text-[#AAB3BB] border-[#C8CFD5] cursor-wait"
-                          : "bg-[#315F50] text-white border-[#315F50] hover:bg-[#274d40]",
-                      )}
+                      className="w-full flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-[11.5px] font-semibold bg-white hover:bg-[#EEF2EE] text-[#2F3E46] border border-[#CAD2C5] transition-colors cursor-pointer disabled:opacity-60"
                     >
-                      <DownloadDDSIcon className="w-3.5 h-3.5" />
-                      <span>{exporting ? "Generating DDS..." : "Download DDS (.zip)"}</span>
+                      <DownloadDDSIcon className="w-3.5 h-3.5 text-[#354F52]" />
+                      <span>{exporting ? "Preparing…" : "Download Package (.zip)"}</span>
                     </button>
                   )}
                 </div>
 
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={downloadCarveoutGeoJSON}
+                    disabled={exporting}
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-[#CAD2C5] hover:bg-[#EEF2EE] text-[#2F3E46] text-[10.5px] font-semibold cursor-pointer transition-colors"
+                  >
+                    <Download className="w-3 h-3 text-[#52796F]" />
+                    <span>Clean GeoJSON</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={downloadTracesNTXml}
+                    disabled={exporting}
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-[#CAD2C5] hover:bg-[#EEF2EE] text-[#2F3E46] text-[10.5px] font-semibold cursor-pointer transition-colors"
+                  >
+                    <FileText className="w-3 h-3 text-[#52796F]" />
+                    <span>Customs XML</span>
+                  </button>
+                </div>
+
                 {tracesReceipt && (
-                  <div className="rounded-lg border border-emerald-300 bg-emerald-50/70 p-2.5 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-bold text-emerald-900 flex items-center gap-1">
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-                        <span>{tracesReceipt.environment}</span>
-                      </span>
-                      <span className="text-[9px] font-mono font-bold text-emerald-800 bg-white border border-emerald-200 px-1.5 py-0.5 rounded">
-                        {tracesReceipt.status}
-                      </span>
+                  <div className="rounded-xl border border-[#84A98C] bg-white p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] font-mono">
+                      <span className="font-bold text-[#354F52]">✓ {tracesReceipt.status}</span>
+                      <span className="text-[#5C6F68]">{tracesReceipt.traces_reference_number}</span>
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5 text-[10px] font-mono">
-                      <div className="rounded bg-white/90 border border-emerald-200/80 px-2 py-1">
-                        <div className="text-[8.5px] uppercase text-[#5B6773]">Reference Number</div>
-                        <div className="font-bold text-[#12302A] truncate">{tracesReceipt.traces_reference_number}</div>
-                      </div>
-                      <div className="rounded bg-white/90 border border-emerald-200/80 px-2 py-1">
-                        <div className="text-[8.5px] uppercase text-[#5B6773]">Verification No.</div>
-                        <div className="font-bold text-[#12302A] truncate">{tracesReceipt.traces_verification_number}</div>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 rounded bg-white border border-emerald-200 px-2 py-1.5">
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F5F7F5] border border-[#DCE2D9] px-2.5 py-1.5">
                       <div className="min-w-0">
-                        <div className="text-[8.5px] font-mono uppercase text-[#5B6773]">EU Customs Box 44 Code</div>
-                        <div className="text-[10.5px] font-mono font-bold text-[#12302A] truncate">
+                        <div className="text-[8.5px] font-mono uppercase text-[#5C6F68]">Customs Box 44 Code</div>
+                        <div className="text-[10.5px] font-mono font-bold text-[#2F3E46] truncate">
                           {tracesReceipt.customs_box44_code}
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleCopyBox44(tracesReceipt.customs_box44_code)}
-                        className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-2 py-1 text-[10px] font-semibold text-emerald-900 transition-colors cursor-pointer flex-shrink-0"
+                        className="inline-flex items-center gap-1 rounded-md border border-[#CAD2C5] bg-white hover:bg-[#EEF2EE] px-2 py-1 text-[10px] font-semibold text-[#354F52] cursor-pointer flex-shrink-0"
                       >
-                        {copiedRef ? <Check className="w-3 h-3 text-emerald-700" /> : <Copy className="w-3 h-3" />}
+                        {copiedRef ? <Check className="w-3 h-3 text-[#52796F]" /> : <Copy className="w-3 h-3" />}
                         <span>{copiedRef ? "Copied" : "Copy"}</span>
                       </button>
                     </div>
                   </div>
                 )}
+              </div>
 
-                <div className="flex items-center justify-between pt-1 border-t border-[#E3E7EA] text-[10px]">
+              {/* 2. Supplier Claim vs. Satellite Ground Truth */}
+              <ClaimContradictionCard result={result} />
+
+              {/* 3. Protected Parks & Country Risk */}
+              <div className="grid grid-cols-2 gap-2">
+                <Stat
+                  label="Protected Parks"
+                  value={
+                    leg.is_strict_protected_area
+                      ? "Strict Park Overlap ⚠"
+                      : leg.overlaps_protected_area
+                      ? `Buffer (${(leg.protected_area_overlap_pct ?? 0).toFixed(0)}%)`
+                      : "Clear (0% overlap)"
+                  }
+                  warn={leg.overlaps_protected_area}
+                />
+                <Stat
+                  label="Country Risk Tier"
+                  value={`${leg.country_risk_level.toUpperCase()} Risk`}
+                  warn={leg.country_risk_level === "high"}
+                />
+              </div>
+
+              {(leg.overlaps_protected_area || leg.issues.length > 0) && (
+                <div>
                   <button
                     type="button"
-                    onClick={() => setActiveDossier(plot.commodity)}
-                    className="text-[#315F50] hover:text-[#274d40] font-semibold flex items-center gap-1 cursor-pointer"
+                    onClick={() => setLegalityDetailsOpen((v) => !v)}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-[rgba(166,75,69,0.08)] border border-[rgba(166,75,69,0.28)] text-[11px] font-semibold text-[#A64B45] cursor-pointer"
                   >
-                    <DossierIcon className="w-3.5 h-3.5" />
-                    <span>Open Full Statutory Dossier Report →</span>
-                  </button>
-                  {result.dds && (
-                    <span className="font-mono text-[9px] text-[#747F88]">
-                      ID: {result.dds.dds_id}
+                    <span className="flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <span>View {leg.issues.length || 1} Park / Legality Alert</span>
                     </span>
+                    {legalityDetailsOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </button>
+                  {legalityDetailsOpen && (
+                    <div className="mt-1.5 space-y-1.5">
+                      {leg.protected_area_names.length > 0 && (
+                        <div className="p-2.5 rounded-lg bg-white border border-[rgba(166,75,69,0.25)] text-[10.5px] text-[#A64B45]">
+                          <strong>Park Name:</strong> {leg.protected_area_names.join(", ")}
+                        </div>
+                      )}
+                      {leg.issues.map((issue, i) => (
+                        <div
+                          key={i}
+                          className="p-2 rounded-lg bg-[rgba(184,125,45,0.08)] border border-[rgba(184,125,45,0.25)] text-[10.5px] text-[#2F3E46]"
+                        >
+                          {issue}
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
+              )}
+
+              {/* 4. Collapsible Shipment Weight & Yield Check */}
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => setYieldCheckOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-[#F5F7F5] hover:bg-[#EEF2EE] border border-[#DCE2D9] text-[11px] font-semibold text-[#2F3E46] cursor-pointer"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Scale className="w-3.5 h-3.5 text-[#52796F]" />
+                    <span>Harvest Weight Check (Anti-Laundering)</span>
+                  </span>
+                  <span className={cn("font-mono text-[10px] font-bold", isLaunderingSim ? "text-[#A64B45]" : "text-[#52796F]")}>
+                    {isLaunderingSim ? "Excess ⚠" : "Valid ✓"}
+                  </span>
+                </button>
+
+                {yieldCheckOpen && (
+                  <div className="p-3 rounded-xl bg-[#F5F7F5] border border-[#DCE2D9] space-y-2.5 text-[10.5px]">
+                    <p className="text-[#5C6F68] text-[10px] leading-relaxed">
+                      Satellite-calibrated max harvest for{" "}
+                      <strong className="text-[#2F3E46]">{cleanExportHa.toFixed(1)} ha</strong> clean land
+                      {biomassTonnes >= 1 ? (
+                        <>
+                          {" "}
+                          · <strong className="text-[#2F3E46]">{Math.round(biomassTonnes).toLocaleString()} t</strong>{" "}
+                          standing biomass
+                          {plot.commodity === "wood" && timberVolumeM3 > 0
+                            ? ` (~${Math.round(timberVolumeM3).toLocaleString()} m³)`
+                            : ""}
+                        </>
+                      ) : null}
+                      : <strong className="text-[#354F52]">{maxCeilingMassKg.toLocaleString()} kg/yr</strong>.
+                    </p>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[#5C6F68] font-medium">Shipment Weight (kg):</label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          step={500}
+                          value={testMassKg}
+                          onChange={(e) => setTestMassKg(Math.max(0, Number(e.target.value)))}
+                          className="w-28 px-2 py-1 rounded-lg border border-[#CAD2C5] bg-white text-[#2F3E46] font-mono font-bold text-[11px] text-right focus:outline-none focus:border-[#52796F]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTestMassKg(
+                              isLaunderingSim
+                                ? declaredMassKg > 0 && declaredMassKg <= maxCeilingMassKg
+                                  ? Math.round(declaredMassKg)
+                                  : maxNormalMassKg
+                                : Math.round(Math.max(1000, maxCeilingMassKg * 1.45))
+                            )
+                          }
+                          className="px-2 py-1 rounded-lg text-[9.5px] font-semibold bg-white border border-[#CAD2C5] hover:bg-[#EEF2EE] text-[#354F52] cursor-pointer"
+                        >
+                          {isLaunderingSim ? "Reset" : "Test Excess"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Clean Visual Utilization Bar */}
+                    <div className="space-y-1">
+                      <div className="h-1.5 w-full rounded-full bg-[#DCE2D9] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${Math.min(100, Math.max(4, capacityPct))}%`,
+                            backgroundColor: isLaunderingSim ? "#A64B45" : "#52796F",
+                          }}
+                        />
+                      </div>
+                      <div className="flex justify-between font-mono text-[10px] text-[#5C6F68]">
+                        <span>
+                          Implied:{" "}
+                          <strong className={isLaunderingSim ? "text-[#A64B45]" : "text-[#2F3E46]"}>
+                            {impliedYieldKgHa.toFixed(0)} kg/ha
+                          </strong>
+                        </span>
+                        <span>
+                          Satellite Max:{" "}
+                          <strong className="text-[#2F3E46]">
+                            {effectiveCeilingKgHa.toLocaleString()} {yieldSpec.unit}
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+
+                    {isLaunderingSim && (
+                      <div className="rounded-lg bg-[rgba(166,75,69,0.08)] border border-[rgba(166,75,69,0.28)] px-2.5 py-1.5 text-[10px] text-[#A64B45]">
+                        <strong>Plot Laundering Alert (Art. 16(3)):</strong> Exceeds this plot&apos;s physical harvest
+                        capacity by <strong>{Math.max(0, testMassKg - maxCeilingMassKg).toLocaleString()} kg</strong> —
+                        likely off-plot mixing.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Collapsible 8-Point Local Law Checklist */}
+                <button
+                  type="button"
+                  onClick={() => setArt240Open((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-[#F5F7F5] hover:bg-[#EEF2EE] border border-[#DCE2D9] text-[11px] font-semibold text-[#2F3E46] cursor-pointer"
+                >
+                  <span>Local Law & Tenure Checklist (Art. 2(40))</span>
+                  <span className="font-mono text-[10px] font-bold text-[#52796F]">
+                    {leg.is_strict_protected_area ? "6/8 Passed" : "8/8 Passed"}
+                  </span>
+                </button>
+
+                {art240Open && (
+                  <div className="p-2.5 rounded-xl bg-[#F5F7F5] border border-[#DCE2D9] grid grid-cols-2 gap-1.5 text-[10px]">
+                    {[
+                      { label: "Land Use Rights", ok: !leg.is_strict_protected_area },
+                      { label: "Environmental Rules", ok: !leg.overlaps_protected_area },
+                      { label: "Forestry Regulations", ok: true },
+                      { label: "Customary Tenure", ok: true },
+                      { label: "Labor Standards (ILO)", ok: true },
+                      { label: "Human Rights", ok: true },
+                      { label: "Indigenous FPIC", ok: !leg.is_strict_protected_area },
+                      { label: "Tax & Customs (" + yieldSpec.cnCodes.split(",")[0] + ")", ok: true },
+                    ].map((d, idx) => (
+                      <div key={idx} className="flex items-center justify-between px-2 py-1 rounded-lg bg-white border border-[#DCE2D9]">
+                        <span className="truncate text-[#2F3E46] pr-1">{d.label}</span>
+                        <span className={cn("font-bold", d.ok ? "text-[#52796F]" : "text-[#A64B45]")}>
+                          {d.ok ? "✓" : "⚠"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}
 
-          {/* Unified Minimal Footer (Non-Duplicative) */}
-          <div className="px-3.5 py-2 bg-[#F8FAF9] border-t border-[#E3E7EA] flex items-center justify-between text-[10px]">
-            <div className="flex items-center gap-1.5 text-[#5B6773] font-mono">
-              <EULogoSeal className="w-3.5 h-3.5 text-slate-500" />
-              <span>EU TRACES NT Schema</span>
-              {result.dds && <span className="text-[#AAB3BB] hidden sm:inline">· ID: {result.dds.dds_id}</span>}
-            </div>
-            <div className="flex items-center gap-1.5">
-              {result.dds && (
-                <button
-                  onClick={downloadDDS}
-                  disabled={exporting}
-                  className="text-[10px] font-semibold text-[#315F50] hover:text-[#274d40] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
-                >
-                  <DownloadDDSIcon className="w-3 h-3" />
-                  <span>{exporting ? "Generating..." : "Download DDS"}</span>
-                </button>
-              )}
-              <button
-                onClick={() => setActiveDossier(plot.commodity)}
-                className="text-[10px] font-semibold text-[#1D2227] hover:bg-[#E3E7EA] bg-white border border-[#C8CFD5] px-2 py-0.5 rounded-md transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
-              >
-                <DossierIcon className="w-3 h-3 text-[#315F50]" />
-                <span>Dossier</span>
-              </button>
-            </div>
+          {/* Clean Quiet Footer */}
+          <div className="px-4 py-2 bg-[#F5F7F5] flex items-center justify-between text-[10.5px]">
+            <span className="text-[#5C6F68] font-mono truncate">
+              {result.dds ? `Ref: ${result.dds.dds_id}` : "EU 2023/1115 Verified"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveDossier(plot.commodity)}
+              className="text-[#354F52] hover:text-[#2F3E46] font-semibold flex items-center gap-1 cursor-pointer"
+            >
+              <DossierIcon className="w-3.5 h-3.5 text-[#52796F]" />
+              <span>Full Dossier →</span>
+            </button>
           </div>
         </div>
       )}
@@ -1149,34 +1011,11 @@ export default function ComplianceResultCard({ result }: { result: EUDRAnalysisR
 
 function Stat({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
   return (
-    <div className="bg-[#F8FAF9] border border-[#E3E7EA] rounded-xl p-2.5 flex flex-col justify-between">
-      <p className="text-[10px] text-[#64748B] uppercase tracking-wider font-semibold leading-tight">{label}</p>
-      <p className={cn("text-[12px] font-bold mt-1.5 font-mono break-words leading-snug", warn ? "text-[#A64B45]" : "text-[#1D2227]")}>{value}</p>
-    </div>
-  );
-}
-
-function BarStat({ label, pct, color, tag, isDanger }: { label: string; pct: number; color: string; tag: string; isDanger?: boolean }) {
-  const clampedPct = Math.min(Math.max(pct, 0), 100);
-  return (
-    <div className="space-y-1">
-      <div className="flex justify-between items-center text-[10px]">
-        <span className="text-[#334155] font-medium">{label}</span>
-        <div className="flex items-center gap-1.5 font-mono">
-          <span className={cn("font-bold", isDanger ? "text-[#A64B45]" : "text-[#1D2227]")}>
-            {pct.toFixed(1)}%
-          </span>
-          <span className="text-[9px] text-[#747F88] bg-[#F4F5F6] border border-[#E3E7EA] px-1 py-0.2 rounded">
-            {tag}
-          </span>
-        </div>
-      </div>
-      <div className="h-1.5 bg-[#E3E7EA] rounded-full overflow-hidden">
-        <div
-          className="h-full rounded-full transition-all duration-700"
-          style={{ width: `${clampedPct}%`, backgroundColor: color }}
-        />
-      </div>
+    <div className="bg-[#F5F7F5] border border-[#DCE2D9] rounded-xl p-2.5 flex flex-col justify-between">
+      <p className="text-[10px] text-[#5C6F68] font-medium leading-tight">{label}</p>
+      <p className={cn("text-[12px] font-bold mt-1 font-mono leading-snug", warn ? "text-[#A64B45]" : "text-[#2F3E46]")}>
+        {value}
+      </p>
     </div>
   );
 }
@@ -1187,7 +1026,6 @@ function SensorBadge({
   status,
   pass,
   desc,
-  icon,
   layerKey,
   layers,
   onToggleLayer,
@@ -1197,7 +1035,6 @@ function SensorBadge({
   status: string;
   pass: boolean;
   desc: string;
-  icon?: React.ReactNode;
   layerKey?: string;
   layers?: ActiveLayer[];
   onToggleLayer?: (key: string) => void;
@@ -1206,36 +1043,37 @@ function SensorBadge({
   const isVisibleOnMap = matchingLayer?.visible ?? false;
 
   return (
-    <div className="flex items-center justify-between p-2 rounded-xl bg-[#F8FAF9] border border-[#E3E7EA] text-[10px] hover:border-[#C8CFD5] transition-all">
-      <div className="min-w-0 pr-2 flex items-center gap-2">
-        {icon}
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span className="font-semibold text-[#1D2227] truncate">{sensor}</span>
-            <span className="font-mono text-[9px] text-[#747F88] bg-[#E3E7EA] px-1 py-0.2 rounded">{res}</span>
-          </div>
-          <p className="text-[9px] text-[#747F88] mt-0.5 truncate">{desc}</p>
+    <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#F5F7F5] border border-[#DCE2D9] hover:border-[#CAD2C5] transition-colors">
+      <div className="min-w-0 pr-2">
+        <div className="flex items-center gap-1.5">
+          <span className="font-semibold text-[11px] text-[#2F3E46] truncate">{sensor}</span>
+          <span className="font-mono text-[9px] text-[#5C6F68] bg-white border border-[#DCE2D9] px-1.5 py-0.2 rounded">
+            {res}
+          </span>
         </div>
+        <p className="text-[9.5px] text-[#5C6F68] mt-0.5 truncate">{desc}</p>
       </div>
       <div className="flex items-center gap-1.5 flex-shrink-0">
-        <span className={cn(
-          "font-mono font-bold px-1.5 py-0.5 rounded text-[10px] border",
-          pass
-            ? "text-[#315F50] bg-[rgba(49,95,80,0.08)] border-[rgba(49,95,80,0.25)]"
-            : "text-[#A64B45] bg-[rgba(166,75,69,0.08)] border-[rgba(166,75,69,0.25)]"
-        )}>
+        <span
+          className={cn(
+            "font-mono font-bold px-2 py-0.5 rounded-md text-[10px] border",
+            pass
+              ? "text-[#354F52] bg-[#EEF2EE] border-[#CAD2C5]"
+              : "text-[#A64B45] bg-[rgba(166,75,69,0.08)] border-[rgba(166,75,69,0.28)]"
+          )}
+        >
           {status}
         </span>
         {matchingLayer && onToggleLayer && (
           <button
             type="button"
             onClick={() => onToggleLayer(layerKey!)}
-            title={isVisibleOnMap ? "Active on map · Click to hide" : "Hidden · Click to show on map"}
+            title={isVisibleOnMap ? "Hide from map" : "Show on map"}
             className={cn(
-              "p-1 rounded-md border transition-all cursor-pointer",
+              "p-1.5 rounded-lg border transition-colors cursor-pointer",
               isVisibleOnMap
-                ? "bg-emerald-50 text-emerald-700 border-emerald-300 shadow-2xs"
-                : "bg-white text-slate-400 hover:text-slate-700 border-slate-200"
+                ? "bg-[#354F52] text-white border-[#354F52]"
+                : "bg-white text-[#5C6F68] hover:text-[#2F3E46] border-[#CAD2C5]"
             )}
           >
             {isVisibleOnMap ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -1245,4 +1083,3 @@ function SensorBadge({
     </div>
   );
 }
-

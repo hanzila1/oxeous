@@ -15,11 +15,15 @@ const TOKEN_KEY = "oxeous_auth_token_v1";
 const USER_KEY = "oxeous_auth_user_v1";
 const LOCAL_USERS_KEY = "oxeous_local_accounts_v1";
 
-const API_BASE_CANDIDATES = [
-  process.env.NEXT_PUBLIC_API_URL,
-  "http://localhost:8000",
-  "http://127.0.0.1:8000",
-].filter((v, i, arr): v is string => Boolean(v) && arr.indexOf(v) === i);
+function getApiBaseCandidates(): string[] {
+  const isLocalHost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+  const raw = isLocalHost
+    ? ["http://localhost:8000", "http://127.0.0.1:8000", process.env.NEXT_PUBLIC_API_URL]
+    : [process.env.NEXT_PUBLIC_API_URL, "http://localhost:8000", "http://127.0.0.1:8000"];
+  return raw.filter((v, i, arr): v is string => Boolean(v) && arr.indexOf(v) === i);
+}
 
 async function sha256Hex(input: string): Promise<string> {
   if (typeof window !== "undefined" && window.crypto?.subtle) {
@@ -93,12 +97,13 @@ interface AuthState {
 
 async function callBackendAuth<T>(
   path: string,
-  init: RequestInit
+  init: RequestInit,
+  timeoutMs = 5000
 ): Promise<{ reached: true; ok: boolean; status: number; data: T | { detail?: string } } | { reached: false }> {
-  for (const base of API_BASE_CANDIDATES) {
+  for (const base of getApiBaseCandidates()) {
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 5000);
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
       const res = await fetch(`${base}${path}`, {
         ...init,
         signal: controller.signal,
@@ -132,45 +137,53 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({ hydrated: true });
       return;
     }
-    const storedToken = window.localStorage.getItem(TOKEN_KEY);
-    const storedUserRaw = window.localStorage.getItem(USER_KEY);
-    let storedUser: AuthUser | null = null;
-    if (storedUserRaw) {
-      try {
-        storedUser = JSON.parse(storedUserRaw) as AuthUser;
-      } catch {}
-    }
-
-    if (!storedToken || !storedUser) {
-      set({ user: null, token: null, hydrated: true });
-      return;
-    }
-
-    // Local preview token stays valid locally without hammering offline backend
-    if (storedToken.startsWith("local_")) {
-      set({ user: storedUser, token: storedToken, hydrated: true });
-      return;
-    }
-
-    // Verify cloud token with /auth/me
-    const res = await callBackendAuth<{ authenticated: boolean; user: AuthUser }>("/auth/me", {
-      method: "GET",
-      headers: { Authorization: `Bearer ${storedToken}` },
-    });
-
-    if (res.reached) {
-      if (res.ok && "user" in res.data) {
-        persistSession(storedToken, res.data.user);
-        set({ user: res.data.user, token: storedToken, hydrated: true, backendReachable: true });
-      } else if (res.status === 401) {
-        clearSession();
-        set({ user: null, token: null, hydrated: true, backendReachable: true });
-      } else {
-        set({ user: storedUser, token: storedToken, hydrated: true, backendReachable: true });
+    try {
+      const storedToken = window.localStorage.getItem(TOKEN_KEY);
+      const storedUserRaw = window.localStorage.getItem(USER_KEY);
+      let storedUser: AuthUser | null = null;
+      if (storedUserRaw) {
+        try {
+          storedUser = JSON.parse(storedUserRaw) as AuthUser;
+        } catch {}
       }
-    } else {
-      // Backend temporarily offline -> keep existing signed-in session gracefully
-      set({ user: storedUser, token: storedToken, hydrated: true, backendReachable: false });
+
+      if (!storedToken || !storedUser) {
+        set({ user: null, token: null, hydrated: true });
+        return;
+      }
+
+      // Local preview token stays valid locally without hammering offline backend
+      if (storedToken.startsWith("local_")) {
+        set({ user: storedUser, token: storedToken, hydrated: true });
+        return;
+      }
+
+      // Fast 2.2s verify of cloud token with /auth/me so UI never stalls
+      const res = await callBackendAuth<{ authenticated: boolean; user: AuthUser }>(
+        "/auth/me",
+        {
+          method: "GET",
+          headers: { Authorization: `Bearer ${storedToken}` },
+        },
+        2200
+      );
+
+      if (res.reached) {
+        if (res.ok && "user" in res.data) {
+          persistSession(storedToken, res.data.user);
+          set({ user: res.data.user, token: storedToken, hydrated: true, backendReachable: true });
+        } else if (res.status === 401) {
+          clearSession();
+          set({ user: null, token: null, hydrated: true, backendReachable: true });
+        } else {
+          set({ user: storedUser, token: storedToken, hydrated: true, backendReachable: true });
+        }
+      } else {
+        // Backend temporarily offline -> keep existing signed-in session gracefully
+        set({ user: storedUser, token: storedToken, hydrated: true, backendReachable: false });
+      }
+    } catch {
+      set({ hydrated: true });
     }
   },
 

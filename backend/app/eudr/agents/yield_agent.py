@@ -72,6 +72,7 @@ class BiophysicalYieldSubagent:
         country_code: str,
         area_ha: float,
         declared_net_mass_kg: Optional[float] = None,
+        gee_summary: Optional[dict[str, Any]] = None,
     ) -> SubagentFinding:
         t0 = time.monotonic()
 
@@ -87,11 +88,40 @@ class BiophysicalYieldSubagent:
         max_yield = benchmark["standard_max"]
         ceiling_yield = benchmark["biological_ceiling"]
 
-        # Calculate parcel biophysical capacity bounds
-        effective_area = max(0.1, area_ha)
-        normal_min_capacity = round(effective_area * min_yield, 1)
-        normal_max_capacity = round(effective_area * max_yield, 1)
-        absolute_max_capacity = round(effective_area * ceiling_yield, 1)
+        # Anchor yield carrying capacity strictly to satellite-verified CLEAN hectares
+        # (stripping post-2020 deforested zones and ESA WorldCover urban/water/road surfaces)
+        gs = gee_summary or {}
+        clean_ha_raw = gs.get("compliant_ha")
+        effective_area = max(0.0, float(clean_ha_raw)) if clean_ha_raw is not None else max(0.1, area_ha)
+
+        # Compute plot-specific Satellite Biomass & Crop Density Vigor Multiplier (Oxeous Δ3D + 10m FDP/DW)
+        agb_t = float(gs.get("aboveground_biomass_tonnes") or (float(gs.get("aboveground_carbon_tco2e") or 0.0) / 1.723))
+        canopy_h = float(gs.get("canopy_height_2026_m") or gs.get("canopy_height_mean_m") or 0.0)
+        comm_cov = float(gs.get("commodity_coverage_pct") or 0.0)
+        has_live_eo = bool(gs.get("total_parcel_ha") or gs.get("aboveground_carbon_tco2e") or comm_cov > 0)
+
+        vigor_factor = 1.0
+        standing_timber_m3 = 0.0
+        if comm_key in ("wood", "timber"):
+            standing_timber_m3 = round(agb_t * 1.35, 1)
+            if has_live_eo:
+                # Timber harvest plausibility scales with actual 3D canopy height & tree-stand coverage
+                h_ratio = min(1.10, max(0.12, canopy_h / 18.0))
+                c_ratio = min(1.05, max(0.20, comm_cov / 65.0)) if comm_cov > 0 else h_ratio
+                vigor_factor = round(min(1.08, max(0.15, 0.65 * h_ratio + 0.35 * c_ratio)), 2)
+        elif has_live_eo:
+            # Agricultural crops & pasture: scale by 10m active crop/pasture footprint & perennial canopy presence
+            cov_factor = min(1.05, max(0.45, 0.55 + 0.45 * min(1.0, comm_cov / 60.0))) if comm_cov > 0 else 0.85
+            if comm_key in ("cocoa", "coffee", "rubber", "palm_oil") and canopy_h > 0 and canopy_h < 1.2:
+                cov_factor *= 0.55  # Bare newly cleared ground cannot produce mature tree-crop harvest
+            vigor_factor = round(min(1.05, max(0.30, cov_factor)), 2)
+
+        adj_max_yield = round(max_yield * vigor_factor, 1)
+        adj_ceiling_yield = round(ceiling_yield * vigor_factor, 1)
+
+        normal_min_capacity = round(effective_area * min_yield * vigor_factor, 1)
+        normal_max_capacity = round(effective_area * adj_max_yield, 1)
+        absolute_max_capacity = round(effective_area * adj_ceiling_yield, 1)
 
         # 1. Check for Point-Geometry Evasion Fraud (<4 ha rule under Article 9(1)(d))
         gtype = plot_geometry.get("type", "")
@@ -109,8 +139,12 @@ class BiophysicalYieldSubagent:
         plausible_mass = normal_max_capacity
 
         if declared_net_mass_kg and declared_net_mass_kg > 0:
-            implied_yield = round(declared_net_mass_kg / effective_area, 1)
-            volume_laundering_ratio = round((declared_net_mass_kg / absolute_max_capacity) * 100.0, 1)
+            implied_yield = round(declared_net_mass_kg / max(0.1, effective_area), 1)
+            volume_laundering_ratio = (
+                round((declared_net_mass_kg / absolute_max_capacity) * 100.0, 1)
+                if absolute_max_capacity > 0
+                else 999.0
+            )
 
             if declared_net_mass_kg > absolute_max_capacity:
                 is_laundering_anomaly = True
@@ -118,8 +152,8 @@ class BiophysicalYieldSubagent:
             else:
                 plausible_mass = declared_net_mass_kg
         else:
-            # Default to expected ceiling capacity for pre-shipment clearance allowance
-            implied_yield = max_yield
+            # Default to expected satellite-adjusted harvest capacity when no shipment mass is declared yet
+            implied_yield = adj_max_yield
             declared_net_mass_kg = normal_max_capacity
 
         confidence = 0.94
@@ -166,9 +200,14 @@ class BiophysicalYieldSubagent:
             statutory_citation=citation,
             evidence_metrics={
                 "declared_net_mass_kg": declared_net_mass_kg,
+                "clean_productive_area_ha": round(effective_area, 2),
+                "aboveground_biomass_tonnes": round(agb_t, 1),
+                "standing_timber_volume_m3": standing_timber_m3,
+                "satellite_vigor_factor": vigor_factor,
                 "implied_yield_kg_ha": implied_yield,
-                "agronomic_standard_range": f"{min_yield:,.0f} - {max_yield:,.0f} {benchmark['unit']}",
-                "biological_ceiling_kg_ha": ceiling_yield,
+                "agronomic_standard_range": f"{min_yield:,.0f} - {adj_max_yield:,.0f} {benchmark['unit']}",
+                "biological_ceiling_kg_ha": adj_ceiling_yield,
+                "normal_expected_harvest_kg": normal_max_capacity,
                 "max_biophysical_capacity_kg": absolute_max_capacity,
                 "plausible_clearance_mass_kg": plausible_mass,
                 "volume_laundering_ratio_pct": volume_laundering_ratio,
@@ -176,9 +215,9 @@ class BiophysicalYieldSubagent:
                 "point_rule_evasion_detected": point_evasion_detected,
             },
             sensor_provenance=[
-                "FAO Agro-Ecological Zones (GAEZ v4) Yield Models",
-                "CIRAD / ICRAF Tropical Crop Carrying Capacity Benchmarks",
-                "European Commission TRACES NT Article 16(3) Automated Plausibility Rules",
+                "Oxeous Δ3D Biomass & Canopy Structure (ETH/GEDI + S1 SAR + S2 SWIR)",
+                "10m Crop & Stand Density (FDP 2026a / Dynamic World / ESA WorldCover)",
+                "FAO GAEZ v4 & EC TRACES NT Article 16(3) Yield Plausibility Ceilings",
             ],
             mitigation_or_rebuttal=rebuttal,
             processing_time_ms=elapsed_ms,

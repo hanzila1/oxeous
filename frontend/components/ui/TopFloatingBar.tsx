@@ -17,12 +17,12 @@ import type { EUDRCommodity } from "@oxeous/shared-types";
 
 export interface BenchmarkCase {
   id: string;
-  commodityKey: "coffee" | "cocoa" | "rubber" | "palm_oil" | "soya";
+  commodityKey: "coffee" | "cocoa" | "rubber" | "palm_oil" | "soya" | "wood";
   commodity: EUDRCommodity;
   label: string;
   country: string;
   countryCode: string;
-  verdict: "COMPLIANT" | "NON-COMPLIANT" | "COMPLIANT (Art. 2(5) Exemption)";
+  verdict: "COMPLIANT" | "NON-COMPLIANT" | "COMPLIANT (Art. 2(5) Exemption)" | "COMPLIANT (Art. 2(3) Silviculture)";
   score: number;
   bbox: [number, number, number, number];
   geometry: {
@@ -261,6 +261,31 @@ export const BENCHMARK_CASES: BenchmarkCase[] = [
             [-7.3825, 6.7130],
             [-7.3820, 6.7160],
           ],
+        ],
+      ],
+    },
+  },
+  {
+    id: "07_Austria_Salzburg_Timber",
+    commodityKey: "wood",
+    commodity: "wood",
+    label: "Austria Timber · Salzburg Spruce",
+    country: "Austria",
+    countryCode: "AT",
+    verdict: "COMPLIANT (Art. 2(3) Silviculture)",
+    score: 8,
+    bbox: [13.204, 47.416, 13.218, 47.425],
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [13.2045, 47.4205],
+          [13.2090, 47.4248],
+          [13.2155, 47.4242],
+          [13.2178, 47.4198],
+          [13.2140, 47.4162],
+          [13.2072, 47.4168],
+          [13.2045, 47.4205],
         ],
       ],
     },

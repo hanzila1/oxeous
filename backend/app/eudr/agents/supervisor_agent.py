@@ -55,7 +55,14 @@ class SupervisorAgent:
         legal_task = self.legal.evaluate(plot_geometry, commodity, gee_summary, country_code=country_code)
         cadastral_task = self.cadastral.evaluate(plot_geometry, country_code, gee_summary)
         carveout_task = self.carveout.evaluate(plot_geometry, total_ha, statutory_loss_ha, is_exempt_prelim)
-        yield_task = self.yield_auditor.evaluate(plot_geometry, commodity, country_code, total_ha, declared_net_mass_kg)
+        yield_task = self.yield_auditor.evaluate(
+            plot_geometry,
+            commodity,
+            country_code,
+            total_ha,
+            declared_net_mass_kg,
+            gee_summary=gee_summary,
+        )
 
         findings: list[SubagentFinding] = await asyncio.gather(
             optical_task, radar_task, legal_task, cadastral_task, carveout_task, yield_task

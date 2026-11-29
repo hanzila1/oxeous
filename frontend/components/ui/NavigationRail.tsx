@@ -60,7 +60,7 @@ export default function NavigationRail() {
 
   return (
     <nav
-      className="flex flex-col items-center flex-shrink-0 h-full bg-[#F4F5F6] border-r border-[#C8CFD5] z-40 shadow-[1px_0_4px_rgba(0,0,0,0.03)]"
+      className="flex flex-col items-center flex-shrink-0 h-full bg-[#F5F7F5] border-r border-[#CAD2C5] z-40 shadow-[1px_0_4px_rgba(47,62,70,0.03)]"
       style={{ width: 68 }}
     >
 
@@ -89,15 +89,15 @@ export default function NavigationRail() {
                 "group relative flex flex-col items-center justify-center w-full rounded-xl py-3 gap-1.5 border",
                 "transition-all duration-150 select-none cursor-pointer",
                 active
-                  ? "bg-white text-[#1D2227] border-[#C8CFD5] shadow-xs font-bold"
-                  : "border-transparent text-[#747F88] hover:bg-white/70 hover:text-[#1D2227]",
+                  ? "bg-white text-[#2F3E46] border-[#CAD2C5] shadow-xs font-bold"
+                  : "border-transparent text-[#5C6F68] hover:bg-white/75 hover:text-[#2F3E46]",
               )}
             >
               {active && (
-                <span className="absolute -left-1.5 top-2.5 bottom-2.5 w-1 bg-[#315F50] rounded-r-full shadow-2xs" />
+                <span className="absolute -left-1.5 top-2.5 bottom-2.5 w-1 bg-[#354F52] rounded-r-full shadow-2xs" />
               )}
-              <Icon className={cn("w-5 h-5 transition-colors", active ? "text-[#315F50]" : "text-[#7A8791] group-hover:text-[#1D2227]")} />
-              <span className={cn("text-[10.5px] leading-none tracking-wide", active ? "font-bold text-[#1D2227]" : "font-semibold text-[#5B6773] group-hover:text-[#1D2227]")}>{label}</span>
+              <Icon className={cn("w-5 h-5 transition-colors", active ? "text-[#52796F]" : "text-[#6B7D77] group-hover:text-[#2F3E46]")} />
+              <span className={cn("text-[10.5px] leading-none tracking-wide", active ? "font-bold text-[#2F3E46]" : "font-semibold text-[#5C6F68] group-hover:text-[#2F3E46]")}>{label}</span>
 
               {/* Glass Tooltip */}
               <span className="oxe-tip" data-side="right">
@@ -109,12 +109,12 @@ export default function NavigationRail() {
       </div>
 
       {/* Replay Guided Walkthrough + User Account Avatar + Sign Out */}
-      <div className="flex flex-col items-center gap-2 pb-2 w-full px-2 border-t border-[#D8DFE4] pt-2.5">
+      <div className="flex flex-col items-center gap-2 pb-2 w-full px-2 border-t border-[#DCE2D9] pt-2.5">
         <button
           type="button"
           onClick={() => setTourOpen(true)}
           aria-label="Interactive walkthrough"
-          className="group relative flex h-8 w-8 items-center justify-center rounded-lg text-[#5B6773] transition-colors hover:bg-white hover:text-[#315F50] cursor-pointer"
+          className="group relative flex h-8 w-8 items-center justify-center rounded-lg text-[#5C6F68] transition-colors hover:bg-white hover:text-[#354F52] cursor-pointer"
         >
           <HelpCircle className="h-4 w-4" />
           <span className="oxe-tip" data-side="right">
@@ -125,7 +125,7 @@ export default function NavigationRail() {
         {user && (
           <>
             <div className="group relative flex items-center justify-center">
-              <div className="grid h-8 w-8 place-items-center rounded-full bg-[#315F50] text-[11px] font-bold text-white shadow-xs">
+              <div className="grid h-8 w-8 place-items-center rounded-full bg-[#354F52] text-[11px] font-bold text-white shadow-xs">
                 {initials}
               </div>
               <span className="oxe-tip" data-side="right">
@@ -138,7 +138,7 @@ export default function NavigationRail() {
               type="button"
               onClick={signOut}
               aria-label="Sign out"
-              className="group relative flex h-8 w-8 items-center justify-center rounded-lg text-[#747F88] transition-colors hover:bg-rose-50 hover:text-[#A64B45] cursor-pointer"
+              className="group relative flex h-8 w-8 items-center justify-center rounded-lg text-[#5C6F68] transition-colors hover:bg-rose-50 hover:text-[#A64B45] cursor-pointer"
             >
               <LogOut className="h-4 w-4" />
               <span className="oxe-tip" data-side="right">
@@ -151,7 +151,7 @@ export default function NavigationRail() {
 
       {/* Version */}
       <div className="pb-2.5">
-        <span className="text-[9px] text-[#AAB3BB] font-mono">v0.1</span>
+        <span className="text-[9px] text-[#8B9B93] font-mono">v0.1</span>
       </div>
     </nav>
   );

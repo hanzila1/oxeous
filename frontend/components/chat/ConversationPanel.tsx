@@ -541,24 +541,24 @@ export default function ConversationPanel({ onClose }: { onClose?: () => void })
   }
 
   return (
-    <div className="flex flex-col h-full bg-[#F4F5F6] text-[#1D2227] font-sans overflow-hidden">
+    <div className="flex flex-col h-full bg-[#F5F7F5] text-[#2F3E46] font-sans overflow-hidden">
 
       {/* Header (fixed single-line layout — never wraps or contracts while streaming) */}
-      <header className="flex items-center justify-between gap-2 px-3.5 h-[52px] border-b border-[#C8CFD5] bg-white flex-shrink-0">
+      <header className="flex items-center justify-between gap-2 px-3.5 h-[52px] border-b border-[#CAD2C5] bg-white flex-shrink-0">
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <div className="w-7 h-7 rounded-lg bg-white border border-[#C8CFD5] flex items-center justify-center shadow-2xs flex-shrink-0">
-            <OxeousOrbitIcon size={18} isSpinning={isBusy} className={isBusy ? "text-[#315F50]" : "text-[#1D2227]"} />
+          <div className="w-7 h-7 rounded-lg bg-white border border-[#CAD2C5] flex items-center justify-center shadow-2xs flex-shrink-0">
+            <OxeousOrbitIcon size={18} isSpinning={isBusy} className={isBusy ? "text-[#52796F]" : "text-[#2F3E46]"} />
           </div>
-          <h2 className="text-[12.5px] font-bold text-[#1D2227] tracking-tight whitespace-nowrap truncate">
-            Oxeous Earth Agent
+          <h2 className="text-[12.5px] font-bold text-[#2F3E46] tracking-tight whitespace-nowrap truncate">
+            Spatial Assistant
           </h2>
           <span className={cn(
             "flex items-center gap-1.5 text-[9.5px] font-mono font-semibold px-2 py-0.5 rounded-full border transition-colors duration-200 w-[78px] justify-center flex-shrink-0 whitespace-nowrap",
             isBusy
-              ? "bg-[#315F50]/10 text-[#315F50] border-[#315F50]/30"
-              : "bg-[#F4F5F6] text-[#343B42] border-[#C8CFD5]"
+              ? "bg-[#EEF2EE] text-[#354F52] border-[#84A98C]"
+              : "bg-[#F5F7F5] text-[#5C6F68] border-[#CAD2C5]"
           )}>
-            <span className="w-1.5 h-1.5 rounded-full bg-[#315F50] flex-shrink-0" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#52796F] flex-shrink-0" />
             <span className="truncate">
               {isBusy ? AGENT_BUSY_KEYWORDS[busyKeywordIdx] : "Ready"}
             </span>
@@ -566,18 +566,18 @@ export default function ConversationPanel({ onClose }: { onClose?: () => void })
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
           {/* Mode Switch: Agent Chat vs Live EUR-Lex Search */}
-          <div className="flex items-center bg-[#F4F5F6] p-0.5 rounded-lg border border-[#C8CFD5] text-[10px] flex-shrink-0">
+          <div className="flex items-center bg-[#EAEEEA] p-0.5 rounded-lg border border-[#CAD2C5] text-[10px] flex-shrink-0">
             <button
               type="button"
               onClick={() => setPanelTab("agent")}
               className={cn(
                 "px-2 py-0.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap",
                 panelTab === "agent"
-                  ? "bg-white text-[#1D2227] shadow-2xs font-bold"
-                  : "text-[#747F88] hover:text-[#1D2227]"
+                  ? "bg-white text-[#2F3E46] shadow-2xs font-bold"
+                  : "text-[#5C6F68] hover:text-[#2F3E46]"
               )}
             >
-              Agent
+              Chat
             </button>
             <button
               type="button"
@@ -585,11 +585,11 @@ export default function ConversationPanel({ onClose }: { onClose?: () => void })
               className={cn(
                 "px-2 py-0.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap",
                 panelTab === "law"
-                  ? "bg-white text-[#315F50] shadow-2xs font-bold"
-                  : "text-[#747F88] hover:text-[#1D2227]"
+                  ? "bg-white text-[#354F52] shadow-2xs font-bold"
+                  : "text-[#5C6F68] hover:text-[#2F3E46]"
               )}
             >
-              EUR-Lex
+              EU Law
             </button>
           </div>
 
@@ -667,7 +667,7 @@ export default function ConversationPanel({ onClose }: { onClose?: () => void })
             </div>
             <div className={cn("flex-1 min-w-0 w-full", msg.role === "user" ? "max-w-[340px] ml-auto flex flex-col items-end" : "max-w-full")}>
               {msg.role === "user"
-                ? <div className="bg-[#24473B] text-white rounded-2xl rounded-tr-xs px-3.5 py-2.5 text-[12.5px] leading-relaxed shadow-xs font-medium">{msg.content}</div>
+                ? <div className="bg-[#354F52] text-white rounded-2xl rounded-tr-xs px-3.5 py-2.5 text-[12.5px] leading-relaxed shadow-xs font-medium">{msg.content}</div>
                 : msg.isLoading
                   ? (
                     <div className="w-full">

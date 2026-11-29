@@ -212,7 +212,9 @@ async def analyze_plot(body: EUDRAnalysisRequest, request: Request) -> EUDRAnaly
 
         bbox = _geom_to_bbox(geom)
         public_base = get_public_base_url(request)
-        raw_layers = get_all_map_layers(body.plot.commodity.value, bbox=bbox, geometry=geom)
+        raw_layers = await asyncio.to_thread(
+            get_all_map_layers, body.plot.commodity.value, bbox=bbox, geometry=geom
+        )
         gee_layers = [
             GEEMapLayer(
                 id=lyr["id"],
@@ -555,7 +557,9 @@ async def _run_assessment_with_stream(
 
         if not gee_layers:
             try:
-                raw_layers = get_all_map_layers(plot.commodity.value, bbox=stream_bbox, geometry=plot.geometry)
+                raw_layers = await asyncio.to_thread(
+                    get_all_map_layers, plot.commodity.value, bbox=stream_bbox, geometry=plot.geometry
+                )
                 gee_layers = [
                     {
                         "id": lyr["id"], "label": lyr["label"], "tile_url": lyr["tile_url"],
@@ -1285,6 +1289,66 @@ async def refresh_plot_tiles(request: Request) -> dict[str, Any]:
             )
             refreshed.append({"id": lyr["id"], "tile_url": proxied, "layer_type": lyr.get("layer_type", "")})
     return {"map_layers": refreshed}
+
+
+@router.post("/cloud-piercer")
+async def get_plot_cloud_piercer_layers(request: Request) -> dict[str, Any]:
+    """
+    On-demand Cloud-Piercer layer pair:
+      1. Monsoon-clouded Copernicus Sentinel-2 L2A optical (cloud-obscured)
+      2. All-weather Copernicus Sentinel-1 C-Band SAR (5.405 GHz VV/VH backscatter + ΔVH clearing)
+    Minted in parallel and wrapped in the auto-healing Oxeous GEE tile proxy.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    from ...eudr.analysis_engine import _geometry_to_bbox
+    from ...tools.eudr.gee_tile_server import (
+        get_s2_monsoon_cloudy_tiles,
+        get_sentinel1_sar_backscatter_tiles,
+    )
+
+    body = await request.json()
+    geometry = body.get("geometry")
+    commodity = str(body.get("commodity") or "coffee").lower()
+    if not geometry:
+        raise HTTPException(status_code=400, detail="Missing plot geometry")
+
+    bbox = _geometry_to_bbox(geometry)
+    public_base = get_public_base_url(request)
+
+    def _mint_pair():
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_s2 = pool.submit(get_s2_monsoon_cloudy_tiles, bbox, geometry)
+            f_s1 = pool.submit(get_sentinel1_sar_backscatter_tiles, bbox, geometry)
+            return f_s2.result(), f_s1.result()
+
+    loop = asyncio.get_event_loop()
+    s2_res, s1_res = await loop.run_in_executor(None, _mint_pair)
+
+    out_layers = []
+    for lid, ltype, raw in (
+        ("gee-s2-cloudy-optical", "s2_cloudy_optical", s2_res),
+        ("gee-s1-sar-radar", "s1_sar_radar", s1_res),
+    ):
+        if raw and raw.get("available") and raw.get("tile_url"):
+            proxied = _proxify_layer_url(
+                lid,
+                ltype,
+                str(raw["tile_url"]),
+                geometry,
+                bbox,
+                commodity,
+                public_base,
+            )
+            out_layers.append({
+                "id": lid,
+                "label": raw.get("label", lid),
+                "tile_url": proxied,
+                "layer_type": ltype,
+                "legend": raw.get("legend"),
+                "dataset": raw.get("dataset", ""),
+            })
+
+    return {"available": len(out_layers) == 2, "layers": out_layers}
 
 
 @router.post("/timelapse")

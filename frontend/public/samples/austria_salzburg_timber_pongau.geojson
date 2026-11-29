@@ -1,0 +1,32 @@
+{
+  "type": "FeatureCollection",
+  "name": "Austria_Salzburg_Pongau_Managed_Spruce_Timber",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "AT-SBG-TIMBER-01",
+        "name": "Pongau Alpine Spruce Forestry Coop (Salzburg)",
+        "commodity": "wood",
+        "country_code": "AT",
+        "country_name": "Austria",
+        "area_ha": 105.6,
+        "management_regime": "EUDR Art. 2(3) Sustainable Rotational Silviculture"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [13.2045, 47.4205],
+            [13.2090, 47.4248],
+            [13.2155, 47.4242],
+            [13.2178, 47.4198],
+            [13.2140, 47.4162],
+            [13.2072, 47.4168],
+            [13.2045, 47.4205]
+          ]
+        ]
+      }
+    }
+  ]
+}

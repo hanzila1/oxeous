@@ -17,12 +17,28 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Iterator
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from ...config import get_settings
+from .auth import _decode_token
 
 router = APIRouter(prefix="/suppliers", tags=["suppliers"])
+
+
+def _resolve_operator_email(authorization: str | None, fallback_email: str = "") -> str:
+    """Resolve authenticated operator email from signed Bearer token (or explicit fallback for local preview)."""
+    if authorization and authorization.lower().startswith("bearer "):
+        raw_tok = authorization.split(" ", 1)[1].strip()
+        if raw_tok and not raw_tok.startswith("local_"):
+            try:
+                claims = _decode_token(raw_tok)
+                tok_email = str(claims.get("email") or "").strip().lower()
+                if tok_email:
+                    return tok_email
+            except Exception:
+                pass
+    return (fallback_email or "").strip().lower()
 
 
 def _db_path() -> str:
@@ -33,9 +49,11 @@ def _db_path() -> str:
 
 @contextmanager
 def _get_conn() -> Iterator[sqlite3.Connection]:
-    conn = sqlite3.connect(_db_path(), timeout=10)
+    conn = sqlite3.connect(_db_path(), timeout=15)
     conn.row_factory = sqlite3.Row
     try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA busy_timeout=5000;")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS supplier_requests (
@@ -45,6 +63,7 @@ def _get_conn() -> Iterator[sqlite3.Connection]:
                 country_code TEXT NOT NULL DEFAULT '',
                 expected_mass_kg REAL NOT NULL DEFAULT 0,
                 operator_name TEXT NOT NULL DEFAULT 'EU Operator',
+                operator_email TEXT NOT NULL DEFAULT '',
                 notes TEXT NOT NULL DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'pending',
                 submitted_geometry TEXT,
@@ -75,6 +94,7 @@ def _get_conn() -> Iterator[sqlite3.Connection]:
             r["name"] for r in conn.execute("PRAGMA table_info(supplier_requests)").fetchall()
         }
         for col_name, col_def in [
+            ("operator_email", "TEXT DEFAULT ''"),
             ("audit_status", "TEXT DEFAULT ''"),
             ("audit_risk_score", "REAL"),
             ("audit_clean_ha", "REAL"),
@@ -91,6 +111,9 @@ def _get_conn() -> Iterator[sqlite3.Connection]:
         ]:
             if col_name not in existing_cols:
                 conn.execute(f"ALTER TABLE supplier_requests ADD COLUMN {col_name} {col_def}")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_supplier_operator_email ON supplier_requests(operator_email)"
+        )
         conn.commit()
         yield conn
     finally:
@@ -112,6 +135,7 @@ def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
         "country_code": row["country_code"],
         "expected_mass_kg": row["expected_mass_kg"],
         "operator_name": row["operator_name"],
+        "operator_email": (row["operator_email"] if "operator_email" in keys else "") or "",
         "notes": row["notes"],
         "status": row["status"],
         "submitted_geometry": geom,
@@ -143,6 +167,7 @@ class CreateSupplierRequestBody(BaseModel):
     country_code: str = Field(default="", max_length=8)
     expected_mass_kg: float = Field(default=12000.0, ge=0)
     operator_name: str = Field(default="Oxeous EU Operator", max_length=140)
+    operator_email: str = Field(default="", max_length=200)
     notes: str = Field(default="", max_length=500)
 
 
@@ -176,16 +201,20 @@ def _detect_commodity_hint(text: str) -> str | None:
 
 
 @router.post("/requests")
-async def create_supplier_request(body: CreateSupplierRequestBody) -> dict[str, Any]:
+async def create_supplier_request(
+    body: CreateSupplierRequestBody,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
     token = f"oxe_{secrets.token_urlsafe(12)}"
     created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    op_email = _resolve_operator_email(authorization, body.operator_email)
     with _get_conn() as conn:
         conn.execute(
             """
             INSERT INTO supplier_requests (
                 token, supplier_name, commodity, country_code, expected_mass_kg,
-                operator_name, notes, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+                operator_name, operator_email, notes, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
             """,
             (
                 token,
@@ -194,6 +223,7 @@ async def create_supplier_request(body: CreateSupplierRequestBody) -> dict[str, 
                 body.country_code.strip().upper(),
                 float(body.expected_mass_kg),
                 body.operator_name.strip() or "Oxeous EU Operator",
+                op_email,
                 body.notes.strip(),
                 created_at,
             ),
@@ -204,11 +234,21 @@ async def create_supplier_request(body: CreateSupplierRequestBody) -> dict[str, 
 
 
 @router.get("/requests")
-async def list_supplier_requests() -> dict[str, Any]:
+async def list_supplier_requests(
+    operator_email: str = "",
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    op_email = _resolve_operator_email(authorization, operator_email)
     with _get_conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM supplier_requests ORDER BY created_at DESC LIMIT 40"
-        ).fetchall()
+        if op_email:
+            rows = conn.execute(
+                "SELECT * FROM supplier_requests WHERE LOWER(operator_email) = ? ORDER BY created_at DESC LIMIT 50",
+                (op_email,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM supplier_requests WHERE operator_email = '' ORDER BY created_at DESC LIMIT 40"
+            ).fetchall()
     return {"requests": [_row_to_dict(r) for r in rows]}
 
 
@@ -308,9 +348,18 @@ async def submit_supplier_portal(token: str, body: SubmitSupplierPortalBody) -> 
 
 
 @router.delete("/requests/{token}")
-def delete_supplier_request(token: str) -> dict[str, Any]:
-    """Delete a generated supplier magic link from the operator inbox."""
+def delete_supplier_request(
+    token: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Delete a generated supplier magic link from the authenticated operator's inbox."""
+    op_email = _resolve_operator_email(authorization)
     with _get_conn() as conn:
+        row = conn.execute("SELECT operator_email FROM supplier_requests WHERE token = ?", (token,)).fetchone()
+        if row is not None:
+            owner = str(row["operator_email"] or "").strip().lower()
+            if owner and op_email and owner != op_email:
+                raise HTTPException(status_code=403, detail="Cannot delete another operator's supplier link.")
         cur = conn.execute("DELETE FROM supplier_requests WHERE token = ?", (token,))
         conn.commit()
     return {"deleted": cur.rowcount > 0, "token": token}

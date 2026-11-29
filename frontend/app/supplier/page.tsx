@@ -467,10 +467,10 @@ export default function SupplierPortalPage() {
   const totalManualArea = manualPoints.reduce((acc, p) => acc + p.areaHa, 0);
 
   return (
-    <div className="relative min-h-screen bg-[#F4F5F6] px-4 py-8 text-[#1D2227] sm:px-6 font-sans">
+    <div className="relative min-h-screen bg-[#F5F7F5] px-4 py-8 text-[#2F3E46] sm:px-6 font-sans">
       <div
         aria-hidden
-        className="pointer-events-none fixed inset-0 -z-10 opacity-55"
+        className="pointer-events-none fixed inset-0 -z-10 opacity-45"
         style={{ backgroundImage: `url(${asset("/site/contours.svg")})`, backgroundSize: "cover" }}
       />
 
@@ -481,9 +481,9 @@ export default function SupplierPortalPage() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={asset("/oxeous-logo-tight.png")} alt="Oxeous" className="h-6 w-auto" />
           </Link>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C8CFD5] bg-white px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#315F50] shadow-2xs">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#315F50]" />
-            No-Login Supplier Link
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#CAD2C5] bg-white px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#354F52] shadow-2xs">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#52796F]" />
+            Supplier Origin Link
           </span>
         </div>
 
@@ -782,18 +782,18 @@ export default function SupplierPortalPage() {
         })()}
 
         {!loading && reqData && !receipt && (
-          <div className="overflow-hidden rounded-2xl border border-[#C8CFD5] bg-white shadow-sm">
-            {/* Clean Light-Steel Request Header (matches Oxeous Cockpit palette) */}
-            <div className="border-b border-[#E3E7EA] bg-[#F8FAF9] px-6 py-5 border-t-4 border-t-[#315F50]">
+          <div className="overflow-hidden rounded-2xl border border-[#CAD2C5] bg-white shadow-sm">
+            {/* Clean Earthy Green Request Header */}
+            <div className="border-b border-[#DCE2D9] bg-[#F5F7F5] px-6 py-5 border-t-4 border-t-[#354F52]">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(49,95,80,0.25)] bg-[rgba(49,95,80,0.08)] px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#315F50]">
-                  EUDR Origin Request · {reqData.commodity.toUpperCase()}
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#CAD2C5] bg-white px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#354F52]">
+                  Origin Request · {reqData.commodity.toUpperCase()}
                 </span>
-                <span className="rounded-full border border-[#C8CFD5] bg-white px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#1D2227]">
+                <span className="rounded-full border border-[#CAD2C5] bg-white px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#2F3E46]">
                   {Math.round(reqData.expected_mass_kg).toLocaleString()} kg
                 </span>
               </div>
-              <h1 className="mt-2.5 text-2xl font-bold tracking-tight text-[#1D2227]">{reqData.supplier_name}</h1>
+              <h1 className="mt-2.5 text-2xl font-bold tracking-tight text-[#2F3E46]">{reqData.supplier_name}</h1>
               <p className="mt-1 text-xs leading-relaxed text-[#5B6773]">
                 Requested by <strong className="text-[#1D2227]">{reqData.operator_name}</strong>. Drop a GPS pin, queue
                 multiple smallholder points, or upload a GeoJSON / CSV / KML / ZIP file—Oxeous automatically builds your
@@ -1115,7 +1115,7 @@ export default function SupplierPortalPage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#315F50] hover:bg-[#274d40] px-6 py-3.5 text-sm font-semibold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#354F52] hover:bg-[#2F3E46] px-6 py-3.5 text-sm font-semibold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-60"
               >
                 {submitting ? (
                   <>

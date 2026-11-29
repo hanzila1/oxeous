@@ -43,28 +43,48 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [forceLoginPreview, setForceLoginPreview] = useState(false);
 
   useEffect(() => {
-    hydrate();
     const params = new URLSearchParams(window.location.search);
+    if (params.get("reset") === "1" || params.get("logout") === "1") {
+      try {
+        Object.keys(window.localStorage).forEach((k) => {
+          if (k.startsWith("oxeous_workspace_") || k.startsWith("oxeous_tour_seen_")) {
+            window.localStorage.removeItem(k);
+          }
+        });
+      } catch {}
+      useAuthStore.getState().signOut();
+      useAuthStore.setState({ hydrated: true });
+      window.history.replaceState({}, "", window.location.pathname);
+      return;
+    }
     if (params.get("login") === "1" || params.get("login") === "true") {
       setForceLoginPreview(true);
     }
+    hydrate();
+    const failsafe = window.setTimeout(() => {
+      if (!useAuthStore.getState().hydrated) {
+        useAuthStore.setState({ hydrated: true });
+      }
+    }, 1800);
+    return () => window.clearTimeout(failsafe);
   }, [hydrate]);
+
+  // Go straight into the Oxeous Web App with zero sign-up / login wall unless ?login=1 is explicitly requested
+  if (!forceLoginPreview) {
+    return <>{children}</>;
+  }
 
   if (!hydrated) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-paper text-ink">
+      <div className="flex h-screen w-screen items-center justify-center bg-[#F5F7F5] text-[#2F3E46]">
         <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-canopy border-t-transparent" />
-          <span className="font-data text-xs uppercase tracking-widest text-ink-2">
-            Verifying Oxeous Session...
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#354F52] border-t-transparent" />
+          <span className="font-sans text-xs font-medium tracking-wide text-[#5C6F68]">
+            Loading Oxeous...
           </span>
         </div>
       </div>
     );
-  }
-
-  if (user && !forceLoginPreview) {
-    return <>{children}</>;
   }
 
   const isRegister = mode === "register";

@@ -9,9 +9,13 @@ import {
   ArrowRightLeft,
   Maximize2,
   Minimize2,
+  Loader2,
+  Radio,
 } from "lucide-react";
 import { useStore, resolveCompareLayerIds, type ActiveLayer, type LeftPanelType, type RightPanelType } from "@/lib/store";
 import { cn } from "@/lib/utils";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 function getLayerDisplayInfo(
   id: string,
@@ -40,6 +44,33 @@ function getLayerDisplayInfo(
   const lid = id.toLowerCase();
   const label = found?.label || id;
 
+  if (lid.includes("canopy-height") || lid.includes("canopy_height") || lid.includes("eth")) {
+    return {
+      title: "Oxeous Δ3D Canopy Height (2026)",
+      shortTitle: "Oxeous Δ3D",
+      subtitle: "Derived 10m S1 VH + S2 SWIR × GEDI Height & ΔH",
+      color: "#059669",
+      badge: "Δ3D 10m",
+    };
+  }
+  if (lid.includes("s1-sar") || lid.includes("s1_sar") || lid.includes("backscatter")) {
+    return {
+      title: "Sentinel-1 C-Band SAR (10m)",
+      shortTitle: "S1 Radar (SAR)",
+      subtitle: "5.405 GHz VV/VH Cloud-Piercing Polarimetry",
+      color: "#0ea5e9",
+      badge: "SAR 10m",
+    };
+  }
+  if (lid.includes("s2-cloudy") || lid.includes("s2_cloudy") || lid.includes("cloudy-optical")) {
+    return {
+      title: "Sentinel-2 Monsoon Optical",
+      shortTitle: "S2 Cloudy",
+      subtitle: "10m Wet-Season Optical (Cloud-Obscured)",
+      color: "#64748b",
+      badge: "CLOUDY S2",
+    };
+  }
   if (lid === "sentinel-timelapse" || lid.includes("timelapse")) {
     return {
       title: "Sentinel-2 Plot Timelapse",
@@ -155,6 +186,9 @@ export default function MapSwipeSlider() {
     setCompareRightLayerId,
     swapCompareLayers,
     layers,
+    addLayer,
+    activeGeoJSON,
+    activeEudrResult,
     leftPanel,
     setLeftPanel,
     rightPanel,
@@ -166,6 +200,7 @@ export default function MapSwipeSlider() {
   const [isDragging, setIsDragging] = useState(false);
   const [savedPanels, setSavedPanels] = useState<{ left: LeftPanelType; right: RightPanelType } | null>(null);
   const [isBarCollapsed, setIsBarCollapsed] = useState(false);
+  const [sarLoading, setSarLoading] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const leftDropdownRef = useRef<HTMLDivElement>(null);
@@ -281,6 +316,64 @@ export default function MapSwipeSlider() {
       setSavedPanels({ left: leftPanel, right: rightPanel });
       setLeftPanel(null);
       setRightPanel(null);
+    }
+  };
+
+  const isSarPiercerActive =
+    effectiveLeftId.toLowerCase().includes("s2-cloudy") ||
+    effectiveRightId.toLowerCase().includes("s1-sar");
+
+  const activateCloudPiercer = async () => {
+    let leftId = layers.find((l) => l.id.toLowerCase().includes("s2-cloudy"))?.id;
+    let rightId = layers.find((l) => l.id.toLowerCase().includes("s1-sar"))?.id;
+
+    if ((!leftId || !rightId) && activeGeoJSON) {
+      setSarLoading(true);
+      try {
+        const comm = activeEudrResult?.plot?.commodity || "cocoa";
+        const groupId =
+          activeEudrResult?.dds?.dds_id ||
+          activeEudrResult?.request_id ||
+          activeEudrResult?.plot?.plot_id ||
+          "piercer";
+        const res = await fetch(`${API_BASE}/eudr/cloud-piercer`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ geometry: activeGeoJSON, commodity: comm }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.layers)) {
+            data.layers.forEach((raw: any) => {
+              const fullId = `${groupId}::${raw.id}`;
+              addLayer({
+                id: fullId,
+                label: raw.label,
+                type: "raster",
+                tileUrl: raw.tile_url,
+                visible: false,
+                opacity: 1.0,
+                legend: raw.legend,
+                analysisType: raw.layer_type || "radar",
+                layer_type: raw.layer_type,
+                groupId,
+              });
+              if (String(raw.id).includes("s2-cloudy")) leftId = fullId;
+              if (String(raw.id).includes("s1-sar")) rightId = fullId;
+            });
+          }
+        }
+      } catch {
+        // ignore
+      } finally {
+        setSarLoading(false);
+      }
+    }
+
+    if (leftId && rightId) {
+      setCompareLeftLayerId(leftId);
+      setCompareRightLayerId(rightId);
+      setComparePosition(50);
     }
   };
 
@@ -524,6 +617,29 @@ export default function MapSwipeSlider() {
         </div>
         )}
 
+        {/* 1-Click Cloud-Piercer Preset (S2 Monsoon Optical ↔ S1 C-Band SAR) */}
+        {activeGeoJSON && (
+          <button
+            type="button"
+            onClick={activateCloudPiercer}
+            disabled={sarLoading}
+            className={cn(
+              "inline-flex items-center gap-1 px-2 py-1.5 rounded-xl text-[10px] font-mono font-bold transition-all cursor-pointer border flex-shrink-0",
+              isSarPiercerActive
+                ? "bg-[#315F50] text-white border-[#315F50] shadow-2xs"
+                : "bg-[#F8FAF9] hover:bg-[#E3E7EA] text-[#315F50] border-[#C8CFD5]"
+            )}
+            title="Pierce Tropical Clouds: Wet-Season Sentinel-2 Optical vs. Sentinel-1 C-Band SAR (10m)"
+          >
+            {sarLoading ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <Radio className="w-3 h-3" />
+            )}
+            <span className="hidden sm:inline">S1 SAR</span>
+          </button>
+        )}
+
         {/* Exit Compare Button */}
         <button
           onClick={() => {
@@ -596,6 +712,29 @@ export default function MapSwipeSlider() {
           </div>
         )}
       </div>
+
+      {/* 4. Copernicus Sentinel-1 SAR Polarimetry Physics Strip (Active in Cloud-Piercer Mode) */}
+      {isSarPiercerActive && (
+        <div className="absolute bottom-12 left-1/2 -translate-x-1/2 z-40 pointer-events-none hidden md:flex items-center gap-3 px-3.5 py-1.5 rounded-full bg-white/95 backdrop-blur-md border border-[#C8CFD5] shadow-panel text-[10px] font-mono text-[#1D2227]">
+          <span className="inline-flex items-center gap-1.5 text-[#5B6773]">
+            <span className="w-2 h-2 rounded-full bg-[#94A3B8]" />
+            <strong>L:</strong> S2 Optical (Cloud-Obscured)
+          </span>
+          <span className="text-[#C8CFD5]">|</span>
+          <span className="inline-flex items-center gap-1.5 text-[#1D2227]">
+            <span className="w-2 h-2 rounded-full bg-[#22C55E]" />
+            <strong>R:</strong> S1 SAR VH Canopy
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-[#1D2227]">
+            <span className="w-2 h-2 rounded-full bg-[#6366F1]" />
+            VV-VH Soil
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-[#A64B45] font-bold">
+            <span className="w-2 h-2 rounded-full bg-[#FF3B5C]" />
+            ΔVH Radar Clearing
+          </span>
+        </div>
+      )}
     </div>
   );
 }

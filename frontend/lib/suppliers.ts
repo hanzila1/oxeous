@@ -1,5 +1,7 @@
 "use client";
 
+import { getAuthHeaders } from "./auth";
+
 export interface SupplierOriginRequest {
   token: string;
   supplier_name: string;
@@ -7,6 +9,7 @@ export interface SupplierOriginRequest {
   country_code: string;
   expected_mass_kg: number;
   operator_name: string;
+  operator_email?: string;
   notes: string;
   status: "pending" | "submitted";
   submitted_geometry: Record<string, unknown> | null;
@@ -62,23 +65,57 @@ export interface TracesSandboxReceipt {
   submitted_at: string;
 }
 
-const LOCAL_REQ_KEY = "oxeous_supplier_requests_v1";
+const LOCAL_REQ_PREFIX = "oxeous_supplier_requests_v2";
 
-const API_CANDIDATES = [
-  process.env.NEXT_PUBLIC_API_URL,
-  "http://localhost:8000",
-  "http://127.0.0.1:8000",
-].filter((v, i, arr): v is string => Boolean(v) && arr.indexOf(v) === i);
+function getCurrentOperatorEmail(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const raw = window.localStorage.getItem("oxeous_auth_user_v1");
+    if (raw) {
+      const parsed = JSON.parse(raw) as { email?: string };
+      const em = (parsed.email || "").trim().toLowerCase();
+      if (em) return em;
+    }
+    // Isolate each browser's Supplier Magic Links even when running without sign-up / login
+    let anon = window.localStorage.getItem("oxeous_anon_operator_v1");
+    if (!anon) {
+      anon = `guest_${Math.random().toString(36).slice(2, 10)}@app.oxeous.tech`;
+      window.localStorage.setItem("oxeous_anon_operator_v1", anon);
+    }
+    return anon;
+  } catch {
+    return "";
+  }
+}
+
+function getLocalReqKey(explicitEmail?: string): string {
+  const email = (explicitEmail ?? getCurrentOperatorEmail()).trim().toLowerCase();
+  return `${LOCAL_REQ_PREFIX}_${email || "guest"}`;
+}
+
+function getApiCandidates(): string[] {
+  const isLocalHost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+  const raw = isLocalHost
+    ? ["http://localhost:8000", "http://127.0.0.1:8000", process.env.NEXT_PUBLIC_API_URL]
+    : [process.env.NEXT_PUBLIC_API_URL, "http://localhost:8000", "http://127.0.0.1:8000"];
+  return raw.filter((v, i, arr): v is string => Boolean(v) && arr.indexOf(v) === i);
+}
 
 async function tryApi<T>(path: string, init?: RequestInit, timeoutMs = 8000): Promise<T | null> {
-  for (const base of API_CANDIDATES) {
+  for (const base of getApiCandidates()) {
     try {
       const controller = new AbortController();
       const t = setTimeout(() => controller.abort(), timeoutMs);
       const res = await fetch(`${base}${path}`, {
         ...init,
         signal: controller.signal,
-        headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+        headers: {
+          "Content-Type": "application/json",
+          ...getAuthHeaders(),
+          ...(init?.headers || {}),
+        },
       });
       clearTimeout(t);
       if (res.ok) return (await res.json()) as T;
@@ -89,20 +126,20 @@ async function tryApi<T>(path: string, init?: RequestInit, timeoutMs = 8000): Pr
   return null;
 }
 
-function readLocalRequests(): SupplierOriginRequest[] {
+function readLocalRequests(explicitEmail?: string): SupplierOriginRequest[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(LOCAL_REQ_KEY);
+    const raw = window.localStorage.getItem(getLocalReqKey(explicitEmail));
     return raw ? (JSON.parse(raw) as SupplierOriginRequest[]) : [];
   } catch {
     return [];
   }
 }
 
-function writeLocalRequests(items: SupplierOriginRequest[]) {
+function writeLocalRequests(items: SupplierOriginRequest[], explicitEmail?: string) {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(LOCAL_REQ_KEY, JSON.stringify(items));
+    window.localStorage.setItem(getLocalReqKey(explicitEmail), JSON.stringify(items));
   } catch {}
 }
 
@@ -111,15 +148,17 @@ export async function createSupplierRequest(params: {
   commodity: string;
   expected_mass_kg: number;
   operator_name: string;
+  operator_email?: string;
   notes?: string;
 }): Promise<SupplierOriginRequest> {
+  const opEmail = (params.operator_email ?? getCurrentOperatorEmail()).trim().toLowerCase();
   const remote = await tryApi<SupplierOriginRequest>("/suppliers/requests", {
     method: "POST",
-    body: JSON.stringify(params),
+    body: JSON.stringify({ ...params, operator_email: opEmail }),
   });
   if (remote) {
-    const locals = readLocalRequests().filter((r) => r.token !== remote.token);
-    writeLocalRequests([remote, ...locals]);
+    const locals = readLocalRequests(opEmail).filter((r) => r.token !== remote.token);
+    writeLocalRequests([remote, ...locals], opEmail);
     return remote;
   }
 
@@ -132,6 +171,7 @@ export async function createSupplierRequest(params: {
     country_code: "",
     expected_mass_kg: params.expected_mass_kg,
     operator_name: params.operator_name || "Oxeous Operator",
+    operator_email: opEmail,
     notes: params.notes || "",
     status: "pending",
     submitted_geometry: null,
@@ -142,7 +182,7 @@ export async function createSupplierRequest(params: {
     created_at: new Date().toISOString(),
     submitted_at: null,
   };
-  writeLocalRequests([item, ...readLocalRequests()]);
+  writeLocalRequests([item, ...readLocalRequests(opEmail)], opEmail);
   return item;
 }
 
@@ -171,9 +211,11 @@ function mergeRequestRecords(
   };
 }
 
-export async function listSupplierRequests(): Promise<SupplierOriginRequest[]> {
-  const remote = await tryApi<{ requests: SupplierOriginRequest[] }>("/suppliers/requests");
-  const locals = readLocalRequests();
+export async function listSupplierRequests(operatorEmail?: string): Promise<SupplierOriginRequest[]> {
+  const opEmail = (operatorEmail ?? getCurrentOperatorEmail()).trim().toLowerCase();
+  const qs = opEmail ? `?operator_email=${encodeURIComponent(opEmail)}` : "";
+  const remote = await tryApi<{ requests: SupplierOriginRequest[] }>(`/suppliers/requests${qs}`);
+  const locals = readLocalRequests(opEmail);
   if (!remote) return locals;
   const map = new Map<string, SupplierOriginRequest>();
   locals.forEach((r) => map.set(r.token, r));

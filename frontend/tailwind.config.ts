@@ -23,26 +23,31 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // -- Surface system ------------------------------------------
-        bg:           "#F4F5F6",   // Cloud White - main background
-        "bg-2":       "#E3E7EA",   // Pale Steel - secondary background
-        border:       "#C8CFD5",   // Silver Steel - borders/dividers
-        "border-2":   "#AAB3BB",   // Soft Steel - subtle/disabled
+        // -- Oxeous Earthy Green System (#CAD2C5 · #84A98C · #52796F · #354F52 · #2F3E46) --
+        bg:           "#F5F7F5",   // Soft Sage Mist - main cockpit surface
+        "bg-2":       "#EAEEEA",   // Recessed Sage - secondary surface
+        border:       "#CAD2C5",   // Ash Sage - primary borders
+        "border-2":   "#A8B5AE",   // Muted Sage - subtle borders
         // -- Text system ---------------------------------------------
-        text:         "#1D2227",   // Carbon Black - primary text
-        "text-2":     "#747F88",   // Slate Steel - secondary text
-        muted:        "#AAB3BB",   // Soft Steel - disabled/placeholder
-        // -- Brand ---------------------------------------------------
-        steel:        "#7A8791",   // Steel Blue-Gray - icons/symbol
-        graphite:     "#343B42",   // Graphite - dark surfaces/headers
+        text:         "#2F3E46",   // Charcoal Slate - primary text
+        "text-2":     "#5C6F68",   // Mineral Sage - secondary text
+        muted:        "#8B9B93",   // Muted Stone - placeholder/disabled
+        // -- Brand Swatches ------------------------------------------
+        ash:          "#CAD2C5",
+        sage:         "#84A98C",
+        eucalyptus:   "#52796F",
+        pine:         "#354F52",
+        charcoal:     "#2F3E46",
+        steel:        "#6B7D77",
+        graphite:     "#354F52",
         // -- Functional accents --------------------------------------
-        verified:     "#315F50",   // Forest green - compliant/verified
-        warning:      "#C58A3A",   // Amber - medium risk
-        danger:       "#A64B45",   // Muted red - high risk / loss
+        verified:     "#52796F",   // Eucalyptus - compliant/verified
+        warning:      "#B87D2D",   // Warm Ochre - partial/review
+        danger:       "#A64B45",   // Terracotta - violation/loss
         // -- Subtle tints --------------------------------------------
-        "verified-bg":  "rgba(49,95,80,0.08)",
-        "warning-bg":   "rgba(197,138,58,0.08)",
-        "danger-bg":    "rgba(166,75,69,0.08)",
+        "verified-bg":  "rgba(82,121,111,0.10)",
+        "warning-bg":   "rgba(184,125,45,0.10)",
+        "danger-bg":    "rgba(166,75,69,0.10)",
         // -- Marketing site (from the EUDR poster / hero banner) ------
         paper:        "#EEF1F3",   // cool grey paper behind the poster
         mist:         "#E3E8EB",   // recessed panels

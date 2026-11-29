@@ -131,13 +131,19 @@ def _remint_layer_url_sync(spec: dict[str, Any]) -> str | None:
 
     res: dict[str, Any] = {}
     if "pwri" in layer_key or "intersection" in layer_key:
-        res = gts.get_pwri_intersection_tiles(bbox=bbox, geometry=geometry)
+        res = gts.get_pwri_intersection_tiles(bbox=bbox, geometry=geometry, commodity=commodity)
+    elif "canopy_height" in layer_key or "eth" in layer_key:
+        res = gts.get_eth_canopy_height_tiles(bbox=bbox, geometry=geometry)
     elif "treecover" in layer_key:
         res = gts.get_hansen_treecover_tiles(bbox=bbox, geometry=geometry)
     elif "hansen" in layer_key or "loss" in layer_key:
         res = gts.get_hansen_loss_tiles(bbox=bbox, geometry=geometry)
     elif "jrc" in layer_key or "gfc2020" in layer_key:
         res = gts.get_jrc_gfc2020_tiles(bbox=bbox, geometry=geometry)
+    elif "s1_sar" in layer_key or "s1-sar" in layer_key or "backscatter" in layer_key:
+        res = gts.get_sentinel1_sar_backscatter_tiles(bbox=bbox, geometry=geometry)
+    elif "s2_cloudy" in layer_key or "s2-cloudy" in layer_key or "cloudy" in layer_key:
+        res = gts.get_s2_monsoon_cloudy_tiles(bbox=bbox, geometry=geometry)
     elif "radd" in layer_key or "radar" in layer_key:
         res = gts.get_radd_alerts_tiles(bbox=bbox, geometry=geometry)
     elif "natural" in layer_key:

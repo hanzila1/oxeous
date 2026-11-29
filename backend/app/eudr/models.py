@@ -112,8 +112,24 @@ class DeforestationFinding(BaseModel):
     spatial_compliance_pct: float = 100.0        # Continuous spatial compliance percentage
     carveout_eligible_ha: float = 0.0            # Segregation area under EUDR Art. 9 & May 2026 Guidance
     mmu_filtered_loss_ha: float = 0.0            # Contiguous loss patches >= 0.5 ha (FAO MMU Art. 2(4))
-    mean_elevation_m: float = 0.0                # NASA SRTM 30m mean elevation (m ASL)
-    mean_slope_deg: float = 0.0                  # NASA SRTM 30m mean terrain slope (degrees)
+    mean_elevation_m: float = 0.0                # NASA SRTM / Copernicus DEM 30m mean elevation (m ASL)
+    mean_slope_deg: float = 0.0                  # NASA SRTM / Copernicus DEM 30m mean terrain slope (degrees)
+    canopy_height_mean_m: float = 0.0            # 2020 Cutoff 10m mean canopy height (ETH/GEDI, m)
+    canopy_height_2026_m: float = 0.0            # Oxeous Δ3D derived 2026 live canopy height (S1 VH + S2 SWIR, m)
+    canopy_height_delta_m: float = 0.0           # Oxeous Δ3D net vertical canopy change 2020->2026 (m)
+    canopy_loss_mean_drop_m: float = 0.0         # Mean vertical height collapse inside disturbed patches (m)
+    aboveground_carbon_tco2e: float = 0.0        # Total standing 2026 parcel carbon stock (IPCC allometric tCO2e)
+    aboveground_biomass_tonnes: float = 0.0      # Total standing 2026 dry aboveground woody biomass (tonnes DM)
+    standing_timber_volume_m3: float = 0.0       # Merchantable standing roundwood volume for timber plots (m3)
+    estimated_annual_yield_kg: float = 0.0       # Satellite-adjusted expected annual clean harvest (kg/yr)
+    max_plausible_harvest_kg: float = 0.0        # Satellite-adjusted biological anti-laundering ceiling (kg/yr)
+    satellite_vigor_factor: float = 1.0          # 10m crop/stand density & 3D canopy vigor multiplier
+    is_yield_laundering_detected: bool = False   # True if declared shipment weight exceeds biological ceiling
+    carbon_loss_tco2e: float = 0.0               # Post-2020 carbon stock emissions from 3D canopy loss (tCO2e)
+    canopy_height_p90_m: float = 0.0             # 90th-percentile dominant upper-canopy stand height (m)
+    canopy_height_sd_m: float = 0.0              # 1-sigma LiDAR calibration uncertainty (± m)
+    tall_canopy_2020_pct: float = 0.0            # % of parcel exceeding EUDR Art. 2(4) >5m statutory tree height
+    degradation_status: str = ""                 # EUDR Art. 2(7) Forest Degradation vs Art. 2(3) Selective Thinning
     perimeter_halo_loss_pct: float = 0.0         # 500m external spatial halo ring disturbance %
     perimeter_km: float = 0.0                    # Exact WGS84 ellipsoidal geodesic perimeter (km)
     compactness_index: float = 0.0               # Polsby-Popper parcel shape compactness (0.0-1.0)

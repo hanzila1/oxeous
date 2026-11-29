@@ -69,6 +69,10 @@ GLOBAL_SOVEREIGN_ENVELOPES: list[tuple[float, float, float, float, str, str]] = 
     (-73.99, -33.75, -34.79, 5.27, "BR", "Brazil"),
     (-117.12, 14.53, -86.71, 32.72, "MX", "Mexico"),
     # Europe, North America & Rest of World (Wood, Cattle, Soya)
+    (9.53, 46.37, 17.16, 48.85, "AT", "Austria"),
+    (5.95, 45.82, 10.49, 47.81, "CH", "Switzerland"),
+    (13.38, 45.42, 16.61, 46.88, "SI", "Slovenia"),
+    (12.09, 48.55, 18.86, 51.06, "CZ", "Czechia"),
     (23.18, 51.26, 32.77, 56.17, "BY", "Belarus"),
     (5.87, 47.27, 15.04, 55.06, "DE", "Germany"),
     (-5.14, 41.33, 9.56, 51.09, "FR", "France"),

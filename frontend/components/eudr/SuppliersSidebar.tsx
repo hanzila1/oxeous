@@ -42,12 +42,12 @@ export default function SuppliersSidebar({ onClose }: { onClose?: () => void }) 
   const loadRequests = useCallback(async () => {
     setRefreshing(true);
     try {
-      const list = await listSupplierRequests();
+      const list = await listSupplierRequests(user?.email || "");
       setRequests(list);
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [user?.email]);
 
   useEffect(() => {
     if (rightPanel === "suppliers") {
@@ -82,6 +82,7 @@ export default function SuppliersSidebar({ onClose }: { onClose?: () => void }) 
         commodity,
         expected_mass_kg: Number(expectedMassKg) || 10000,
         operator_name: user?.organization || user?.full_name || "Oxeous EU Operator",
+        operator_email: user?.email || "",
       });
       setRequests((prev) => [created, ...prev.filter((p) => p.token !== created.token)]);
     } finally {
@@ -128,6 +129,7 @@ export default function SuppliersSidebar({ onClose }: { onClose?: () => void }) 
       countryCode: "",
       countryName: req.supplier_name,
       areaHa: req.submitted_area_ha ?? undefined,
+      declaredMassKg: req.declared_mass_kg ?? req.expected_mass_kg ?? undefined,
       supplierName: req.supplier_name,
       supplierToken: req.token,
       ts: Date.now(),
@@ -137,23 +139,22 @@ export default function SuppliersSidebar({ onClose }: { onClose?: () => void }) 
   const submittedCount = requests.filter((r) => r.status === "submitted").length;
 
   return (
-    <div className="flex flex-col h-full bg-[#F4F5F6] text-[#1D2227] font-sans overflow-hidden">
+    <div className="flex flex-col h-full bg-[#F5F7F5] text-[#2F3E46] font-sans overflow-hidden">
       {/* Header */}
-      <header className="flex items-center justify-between px-4 py-3 border-b border-[#C8CFD5] flex-shrink-0 glass-header shadow-xs">
+      <header className="flex items-center justify-between px-4 h-[52px] border-b border-[#CAD2C5] bg-white flex-shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-[rgba(49,95,80,0.1)] border border-[rgba(49,95,80,0.22)] flex items-center justify-center flex-shrink-0">
-            <SupplierLinkIcon className="w-4 h-4 text-[#315F50]" />
+          <div className="w-7 h-7 rounded-lg bg-[#EEF2EE] border border-[#CAD2C5] flex items-center justify-center flex-shrink-0">
+            <SupplierLinkIcon className="w-4 h-4 text-[#354F52]" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h2 className="text-[13px] font-bold text-[#1D2227] truncate">Supplier Magic Links</h2>
+              <h2 className="text-[13px] font-bold text-[#2F3E46] truncate">Supplier Links</h2>
               {submittedCount > 0 && (
-                <span className="text-[9.5px] font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full">
+                <span className="text-[9.5px] font-mono font-bold text-[#354F52] bg-[#EEF2EE] border border-[#84A98C] px-1.5 py-0.5 rounded-full">
                   {submittedCount} ready
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-[#5B6773] truncate">Zero-login farm GPS collection → direct map audit</p>
           </div>
         </div>
         <div className="flex items-center gap-1">
@@ -161,15 +162,15 @@ export default function SuppliersSidebar({ onClose }: { onClose?: () => void }) 
             type="button"
             onClick={loadRequests}
             title="Refresh supplier submissions"
-            className="p-1.5 rounded-lg text-[#5B6773] hover:text-[#1D2227] hover:bg-white/80 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-[#5C6F68] hover:text-[#2F3E46] hover:bg-[#EEF2EE] transition-colors cursor-pointer"
           >
-            <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin text-[#315F50]")} />
+            <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin text-[#52796F]")} />
           </button>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-[#747F88] hover:text-[#1D2227] hover:bg-white/80 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-[#5C6F68] hover:text-[#2F3E46] hover:bg-[#EEF2EE] transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -180,56 +181,56 @@ export default function SuppliersSidebar({ onClose }: { onClose?: () => void }) 
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {/* 3-Step Flow Strip */}
-        <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#C8CFD5] bg-white p-2.5 shadow-2xs">
+        <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#CAD2C5] bg-white p-2.5 shadow-2xs">
           {[
-            { n: "1", title: "Share link", sub: "WhatsApp / Email" },
-            { n: "2", title: "GPS pin", sub: "Auto-traces 10 m" },
-            { n: "3", title: "Direct audit", sub: "1-click on map" },
+            { n: "1", title: "Send link", sub: "WhatsApp / Email" },
+            { n: "2", title: "Drop pin", sub: "10 m boundary" },
+            { n: "3", title: "Verify", sub: "1-click on map" },
           ].map((s) => (
-            <div key={s.n} className="rounded-lg bg-[#F8FAF9] border border-[#E3E7EA] px-2 py-1.5">
+            <div key={s.n} className="rounded-lg bg-[#F5F7F5] border border-[#DCE2D9] px-2 py-1.5">
               <div className="flex items-center gap-1.5">
-                <span className="grid h-4 w-4 place-items-center rounded-full bg-[#315F50] text-[9px] font-mono font-bold text-white">
+                <span className="grid h-4 w-4 place-items-center rounded-full bg-[#354F52] text-[9px] font-mono font-bold text-white">
                   {s.n}
                 </span>
-                <span className="text-[10.5px] font-bold text-[#1D2227]">{s.title}</span>
+                <span className="text-[10.5px] font-bold text-[#2F3E46]">{s.title}</span>
               </div>
-              <p className="mt-0.5 text-[9.5px] text-[#5B6773] pl-5">{s.sub}</p>
+              <p className="mt-0.5 text-[9.5px] text-[#5C6F68] pl-5">{s.sub}</p>
             </div>
           ))}
         </div>
 
         {/* Create Magic Link Card */}
-        <div className="rounded-xl border border-[#C8CFD5] bg-white p-3.5 space-y-3 shadow-2xs">
+        <div className="rounded-xl border border-[#CAD2C5] bg-white p-3.5 space-y-3 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#1D2227]">
-              Create Origin Request Link
+            <span className="text-[11.5px] font-bold text-[#2F3E46]">
+              New Supplier Link
             </span>
-            <span className="text-[9.5px] font-mono text-[#315F50] bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
-              No login required
+            <span className="text-[9.5px] font-mono text-[#354F52] bg-[#EEF2EE] border border-[#CAD2C5] px-2 py-0.5 rounded-md">
+              No login needed
             </span>
           </div>
 
           <div className="space-y-2">
             <div>
-              <label className="mb-1 block text-[10px] font-semibold text-[#5B6773]">
-                Supplier / Cooperative Name
+              <label className="mb-1 block text-[10px] font-semibold text-[#5C6F68]">
+                Supplier or Cooperative Name
               </label>
               <input
                 type="text"
                 value={supplierName}
                 onChange={(e) => setSupplierName(e.target.value)}
                 placeholder="e.g. Cooperativa Cafetera Salamina"
-                className="w-full rounded-lg border border-[#C8CFD5] bg-[#F8FAF9] px-2.5 py-2 text-[11.5px] text-[#1D2227] focus:border-[#315F50] focus:bg-white focus:outline-none"
+                className="w-full rounded-lg border border-[#CAD2C5] bg-[#F5F7F5] px-2.5 py-2 text-[11.5px] text-[#2F3E46] focus:border-[#52796F] focus:bg-white focus:outline-none"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="mb-1 block text-[10px] font-semibold text-[#5B6773]">Commodity</label>
+                <label className="mb-1 block text-[10px] font-semibold text-[#5C6F68]">Commodity</label>
                 <select
                   value={commodity}
                   onChange={(e) => setCommodity(e.target.value as EUDRCommodity)}
-                  className="w-full rounded-lg border border-[#C8CFD5] bg-[#F8FAF9] px-2.5 py-2 text-[11.5px] text-[#1D2227] focus:border-[#315F50] focus:bg-white focus:outline-none"
+                  className="w-full rounded-lg border border-[#CAD2C5] bg-[#F5F7F5] px-2.5 py-2 text-[11.5px] text-[#2F3E46] focus:border-[#52796F] focus:bg-white focus:outline-none"
                 >
                   <option value="coffee">Coffee</option>
                   <option value="cocoa">Cocoa</option>
@@ -241,13 +242,13 @@ export default function SuppliersSidebar({ onClose }: { onClose?: () => void }) 
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-semibold text-[#5B6773]">Expected Mass (kg)</label>
+                <label className="mb-1 block text-[10px] font-semibold text-[#5C6F68]">Shipment Weight (kg)</label>
                 <input
                   type="number"
                   value={expectedMassKg}
                   onChange={(e) => setExpectedMassKg(e.target.value)}
                   placeholder="14000"
-                  className="w-full rounded-lg border border-[#C8CFD5] bg-[#F8FAF9] px-2.5 py-2 font-mono text-[11.5px] text-[#1D2227] focus:border-[#315F50] focus:bg-white focus:outline-none"
+                  className="w-full rounded-lg border border-[#CAD2C5] bg-[#F5F7F5] px-2.5 py-2 font-mono text-[11.5px] text-[#2F3E46] focus:border-[#52796F] focus:bg-white focus:outline-none"
                 />
               </div>
             </div>
@@ -257,10 +258,10 @@ export default function SuppliersSidebar({ onClose }: { onClose?: () => void }) 
             type="button"
             onClick={handleCreate}
             disabled={creating}
-            className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-[#315F50] hover:bg-[#274d40] py-2.5 text-[11.5px] font-semibold text-white transition-colors cursor-pointer disabled:opacity-60 shadow-xs"
+            className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-[#354F52] hover:bg-[#2F3E46] py-2.5 text-[11.5px] font-semibold text-white transition-colors cursor-pointer disabled:opacity-60 shadow-xs"
           >
             {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            <span>Generate Supplier Magic Link</span>
+            <span>Create Supplier Link</span>
           </button>
         </div>
 
@@ -384,10 +385,10 @@ export default function SuppliersSidebar({ onClose }: { onClose?: () => void }) 
                         <button
                           type="button"
                           onClick={() => handleAudit(req)}
-                          className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-[#315F50] hover:bg-[#274d40] py-1.5 px-3 text-[10.5px] font-semibold text-white cursor-pointer shadow-2xs"
+                          className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-[#354F52] hover:bg-[#2F3E46] py-1.5 px-3 text-[10.5px] font-semibold text-white cursor-pointer shadow-2xs"
                         >
                           <Play className="w-3 h-3 fill-current" />
-                          <span>{req.audit_status ? "Re-Audit" : "Audit Plot"}</span>
+                          <span>{req.audit_status ? "Re-Check" : "Check Plot"}</span>
                         </button>
                       )}
 

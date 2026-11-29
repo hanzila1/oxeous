@@ -19,6 +19,7 @@ export interface PendingSupplierAudit {
   countryCode: string;
   countryName: string;
   areaHa?: number;
+  declaredMassKg?: number;
   supplierName?: string;
   supplierToken?: string;
   ts: number;

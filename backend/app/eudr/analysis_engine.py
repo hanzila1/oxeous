@@ -444,6 +444,12 @@ async def assess_plot(
         )
     )
 
+    agb_carbon_val = float(gee_summary.get("aboveground_carbon_tco2e", 0.0) or 0.0)
+    agb_biomass_val = round(
+        float(gee_summary.get("aboveground_biomass_tonnes", 0.0) or (agb_carbon_val / 1.723)), 1
+    )
+    timber_vol_m3 = round(agb_biomass_val * 1.35, 1) if plot.commodity.value in ("wood", "timber") else 0.0
+
     deforestation_finding = DeforestationFinding(
         plot_id=plot.plot_id,
         has_deforestation=has_deforestation,
@@ -480,6 +486,18 @@ async def assess_plot(
         sha256_merkle_provenance=gee_summary.get("sha256_merkle_provenance"),
         mean_elevation_m=float(gee_summary.get("mean_elevation_m", 0.0) or 0.0),
         mean_slope_deg=float(gee_summary.get("mean_slope_deg", 0.0) or 0.0),
+        canopy_height_mean_m=float(gee_summary.get("canopy_height_mean_m", 0.0) or 0.0),
+        canopy_height_2026_m=float(gee_summary.get("canopy_height_2026_m", 0.0) or 0.0),
+        canopy_height_delta_m=float(gee_summary.get("canopy_height_delta_m", 0.0) or 0.0),
+        canopy_loss_mean_drop_m=float(gee_summary.get("canopy_loss_mean_drop_m", 0.0) or 0.0),
+        aboveground_carbon_tco2e=agb_carbon_val,
+        aboveground_biomass_tonnes=agb_biomass_val,
+        standing_timber_volume_m3=timber_vol_m3,
+        carbon_loss_tco2e=float(gee_summary.get("carbon_loss_tco2e", 0.0) or 0.0),
+        canopy_height_p90_m=float(gee_summary.get("canopy_height_p90_m", 0.0) or 0.0),
+        canopy_height_sd_m=float(gee_summary.get("canopy_height_sd_m", 0.0) or 0.0),
+        tall_canopy_2020_pct=float(gee_summary.get("tall_canopy_2020_pct", 0.0) or 0.0),
+        degradation_status=str(gee_summary.get("degradation_status", "") or ""),
         perimeter_halo_loss_pct=float(gee_summary.get("perimeter_halo_loss_pct", 0.0) or 0.0),
         perimeter_km=float(geod_metrics.get("perimeter_km", 0.0) or 0.0),
         compactness_index=float(geod_metrics.get("compactness_index", 0.0) or 0.0),
@@ -505,15 +523,32 @@ async def assess_plot(
     # -- Multi-Agent Spatial Verification & Polygon Carve-Out ------------------
     await _emit({"step": "agent_arbitration", "status": "running", "message": "Synthesizing 6 specialized spatial & yield subagents..."})
     supervisor = SupervisorAgent()
+    gee_for_agents = {**gee_summary, "compliant_ha": reconciled_compliant_ha, "aboveground_biomass_tonnes": agb_biomass_val}
     consensus = await supervisor.arbitrate(
         plot_geometry=plot.geometry,
         commodity=plot.commodity.value,
         country_code=plot.country_code,
         supplier_claim=plot.supplier_name,
         total_ha=area_ha,
-        gee_summary=gee_summary,
+        gee_summary=gee_for_agents,
         declared_net_mass_kg=plot.declared_net_mass_kg,
     )
+
+    # Sync satellite-calibrated yield & anti-laundering metrics directly onto DeforestationFinding & top-level risk
+    yield_sub = next((f for f in consensus.subagent_findings if "yield" in str(f.agent_id).lower()), None)
+    if yield_sub and isinstance(yield_sub.evidence_metrics, dict):
+        ym = yield_sub.evidence_metrics
+        deforestation_finding.estimated_annual_yield_kg = float(ym.get("normal_expected_harvest_kg") or 0.0)
+        deforestation_finding.max_plausible_harvest_kg = float(ym.get("max_biophysical_capacity_kg") or 0.0)
+        deforestation_finding.satellite_vigor_factor = float(ym.get("satellite_vigor_factor") or 1.0)
+        if ym.get("standing_timber_volume_m3"):
+            deforestation_finding.standing_timber_volume_m3 = float(ym["standing_timber_volume_m3"])
+        if bool(ym.get("is_laundering_anomaly_detected")) and plot.declared_net_mass_kg:
+            deforestation_finding.is_yield_laundering_detected = True
+            assessment.overall_risk = EUDRRiskLevel.non_compliant
+            assessment.risk_score = max(assessment.risk_score, 92.0)
+            assessment.requires_human_review = True
+            assessment.commodity_risk_factors.insert(0, yield_sub.headline)
 
     carveout_geojson = build_carveout_feature_collection(
         original_geometry=geod_metrics.get("effective_polygon", plot.geometry),
