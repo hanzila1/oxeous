@@ -10,6 +10,8 @@ import SiteFooter from "@/components/site/SiteFooter";
 import PilotModal from "@/components/site/PilotModal";
 import CommandPalette from "@/components/site/CommandPalette";
 
+import AuthGate from "@/components/auth/AuthGate";
+
 const CockpitApp = dynamic(() => import("@/components/cockpit/CockpitApp"), {
   ssr: false,
   loading: () => (
@@ -27,20 +29,21 @@ const CockpitApp = dynamic(() => import("@/components/cockpit/CockpitApp"), {
 export default function HomePage() {
   const [pilotOpen, setPilotOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [isAppSubdomain, setIsAppSubdomain] = useState<boolean | null>(null);
+  const [showMarketingSite, setShowMarketingSite] = useState<boolean>(false);
 
   useEffect(() => {
-    const host = window.location.hostname.toLowerCase();
     const params = new URLSearchParams(window.location.search);
-    setIsAppSubdomain(host.startsWith("app.") || params.get("app") === "1");
+    if (params.get("site") === "1" || params.get("landing") === "1") {
+      setShowMarketingSite(true);
+    }
   }, []);
 
-  if (isAppSubdomain === null) {
-    return <div className="min-h-screen w-screen bg-[#F5F7F5]" />;
-  }
-
-  if (isAppSubdomain) {
-    return <CockpitApp />;
+  if (!showMarketingSite) {
+    return (
+      <AuthGate>
+        <CockpitApp />
+      </AuthGate>
+    );
   }
 
   return (
