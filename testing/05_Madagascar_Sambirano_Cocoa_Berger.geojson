@@ -1,0 +1,29 @@
+{
+  "type": "FeatureCollection",
+  "name": "05_Madagascar_Sambirano_Cocoa_Berger",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Sambirano Valley Single-Origin Organic Cocoa (Ambanja)",
+        "commodity": "cocoa",
+        "country_code": "MG",
+        "country_name": "Madagascar",
+        "target_prospects": "Berger Finest Confectionery Lofer (Email 5)",
+        "what_to_verify": "Single-origin Madagascar Fairtrade agroforestry cocoa verification, biomass & anti-laundering harvest limit"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [48.4620, -13.6820],
+            [48.4705, -13.6820],
+            [48.4705, -13.6745],
+            [48.4620, -13.6745],
+            [48.4620, -13.6820]
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Algrano &amp; Coffee Circle Ethiopian Highland Shade Coffee</name>
+    <Placemark>
+      <name>Jimma Gomma Highland Forest-Garden Coffee Union</name>
+      <description>coffee</description>
+      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>
+              36.6020,7.8520,0
+              36.6095,7.8520,0
+              36.6095,7.8588,0
+              36.6020,7.8588,0
+              36.6020,7.8520,0
+            </coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+  </Document>
+</kml>

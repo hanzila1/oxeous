@@ -1,0 +1,29 @@
+{
+  "type": "FeatureCollection",
+  "name": "02_Austria_Salzburg_Kaindl_Durchforstung",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Salzburg Pongau Sustainable Forestry Stand (Durchforstung)",
+        "commodity": "wood",
+        "country_code": "AT",
+        "country_name": "Austria",
+        "target_prospects": "M. Kaindl KG Wals (Email 5)",
+        "what_to_verify": "Oxeous d3D 2020->2026 tree height (m), standing biomass (t) & timber volume (m3), and EUDR Art. 2(3)/2(7) Durchforstung compliance"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [13.2040, 47.4105],
+            [13.2155, 47.4105],
+            [13.2155, 47.4182],
+            [13.2040, 47.4182],
+            [13.2040, 47.4105]
+          ]
+        ]
+      }
+    }
+  ]
+}

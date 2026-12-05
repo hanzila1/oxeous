@@ -1,0 +1,29 @@
+{
+  "type": "FeatureCollection",
+  "name": "01_Peru_Shade_Coffee_GEPA_EZA",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Oro Verde / San Ignacio Shade-Grown Coffee Cooperative",
+        "commodity": "coffee",
+        "country_code": "PE",
+        "country_name": "Peru",
+        "target_prospects": "GEPA (Email 1) & EZA Fairer Handel (Email 2)",
+        "what_to_verify": "Andean shade-grown coffee (~1,250m GLO-30 elevation, steep slope radar gating, Recital 37 shade-canopy disambiguation)"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-78.9885, -5.1485],
+            [-78.9815, -5.1485],
+            [-78.9815, -5.1418],
+            [-78.9885, -5.1418],
+            [-78.9885, -5.1485]
+          ]
+        ]
+      }
+    }
+  ]
+}

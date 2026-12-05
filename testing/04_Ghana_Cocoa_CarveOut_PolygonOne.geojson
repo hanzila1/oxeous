@@ -1,0 +1,29 @@
+{
+  "type": "FeatureCollection",
+  "name": "04_Ghana_Cocoa_CarveOut_PolygonOne",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Western North Cocoa Cooperative (Edge Clearing + Clean Carve-Out)",
+        "commodity": "cocoa",
+        "country_code": "GH",
+        "country_name": "Ghana",
+        "target_prospects": "POLYGON ONE (Email 3) & GEPA / List + Beisler",
+        "what_to_verify": "10m PWRI red violation detection, Pierce Clouds (Optical <-> S1 SAR), Carbon loss, and 1-click Hole-Free Clean Carve-Out"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-2.4220, 6.6620],
+            [-2.4080, 6.6620],
+            [-2.4080, 6.6740],
+            [-2.4220, 6.6740],
+            [-2.4220, 6.6620]
+          ]
+        ]
+      }
+    }
+  ]
+}

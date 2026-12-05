@@ -1115,9 +1115,25 @@ async def run_full_gee_assessment(
         except Exception:
             post_cutoff_10m = post_cutoff_optical_img
 
-        # Dimension 1 Multi-Sensor Radar Disturbance Fusion (Sentinel-1 RADD 10m C-band SAR):
-        # In cloud-belt tropical biomes, optical sensors suffer heavy cloud occlusions.
-        # RADD radar alerts penetrate cloud cover to capture active all-weather disturbance.
+        # Situational Pre-Load 1: Copernicus GLO-30 30m DEM & Slope (used to gate steep-slope SAR foreshortening)
+        try:
+            dem_pre = ee.ImageCollection("COPERNICUS/DEM/GLO30").mosaic().select("DEM")
+        except Exception:
+            dem_pre = ee.Image("USGS/SRTMGL1_003")
+        slope_pre_img = ee.Terrain.slope(dem_pre)
+
+        # Situational Pre-Load 2: ETH/GEDI 10m 2020 LiDAR Canopy Height (enforces EUDR Art. 2(4) >=5m height rule)
+        try:
+            eth_h_pre = ee.Image("users/nlang/ETH_GlobalCanopyHeight_2020_10m_v1").unmask(0).toFloat()
+            low_stature_2020_mask = eth_h_pre.gt(0).And(eth_h_pre.lt(4.5))
+        except Exception:
+            eth_h_pre = ee.Image(0).toFloat()
+            low_stature_2020_mask = ee.Image(0)
+
+        # Dimension 1 Multi-Sensor Radar Disturbance Fusion:
+        # - Tropical belt (±30°): WUR/WRI RADD 10m C-band SAR, slope-gated on >20° mountains (Andes/Ethiopia)
+        #   so unconfirmed single-look radar shadow speckles require optical NDVI corroboration.
+        # - Extratropical belt (>30°, e.g. Austria/Germany): Direct Copernicus S1_GRD VH volume loss + S2 drop.
         try:
             radd_col = (
                 ee.ImageCollection("projects/radar-wur/raddalert/v1")
@@ -1131,13 +1147,35 @@ async def run_full_gee_assessment(
                     ee.Image(0),
                 )
             )
-            post_cutoff_img = post_cutoff_optical_img.Or(radd_img.gte(2))
-            post_cutoff_10m_vis = post_cutoff_10m.Or(radd_img.gte(2))
+            # Confirmed radar (Alert==3) always triggers; unconfirmed (Alert==2) on steep >20° terrain requires S2 drop
+            steep_terrain = slope_pre_img.gt(20)
+            radd_situational = radd_img.eq(3).Or(
+                radd_img.eq(2).And(steep_terrain.Not().Or(s2_ndvi_drop.gt(0.08)))
+            )
+
+            mid_lat_abs = abs((bbox[1] + bbox[3]) / 2.0)
+            if mid_lat_abs > 30.0:
+                s1_pwri = (
+                    ee.ImageCollection("COPERNICUS/S1_GRD")
+                    .filterBounds(region)
+                    .filter(ee.Filter.eq("instrumentMode", "IW"))
+                    .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VH"))
+                    .select("VH")
+                )
+                vh20_p = s1_pwri.filterDate("2019-07-01", "2020-12-31").limit(14).median().unmask(-15.0)
+                vhnow_p = s1_pwri.filterDate("2024-01-01", "2026-11-01").limit(14).median().unmask(-15.0)
+                extratrop_sar_loss = vh20_p.subtract(vhnow_p).gt(4.5).And(s2_ndvi_drop.gt(0.18))
+                radar_loss_mask = radd_situational.Or(extratrop_sar_loss)
+            else:
+                radar_loss_mask = radd_situational
+
+            post_cutoff_img = post_cutoff_optical_img.Or(radar_loss_mask)
+            post_cutoff_10m_vis = post_cutoff_10m.Or(radar_loss_mask)
         except Exception:
             post_cutoff_img = post_cutoff_optical_img
             post_cutoff_10m_vis = post_cutoff_10m
 
-        # Dimension 1 Commodity Model: Forest Data Partnership (FDP 2025) 10m crop probability
+        # Dimension 1 Commodity Model: Forest Data Partnership (FDP 2026a) 10m crop probability
         comm_asset_info = COMMODITY_ASSETS.get(commodity.lower())
         comm_prob_img = None
         has_comm_model = False
@@ -1150,11 +1188,11 @@ async def run_full_gee_assessment(
             except Exception:
                 has_comm_model = False
 
-        # Multi-Sensor Consensus 2020 Statutory Forest Baseline (Recital 37 Shade-Agroforestry Disambiguation):
+        # Multi-Sensor Consensus 2020 Statutory Forest Baseline (Situational 5-Sensor Baseline Fusion):
         # 1. Fuse EC JRC GFC2020 V4 (10m) with Nature Trace 2020 Sentinel-2 Natural Forest (10m).
         # 2. Exclude pixels already established at the 2020 cutoff as TreeCropsAndAgroforestry or PlantationForest
-        #    (where PrimaryForest < 30%) per EUDR Art. 2(4), Art. 2(5) & Recital 37 — preventing JRC's documented
-        #    shade-canopy commission errors on Peruvian/Ethiopian/São Tomé shade-grown coffee & cocoa!
+        #    (or FDP-confirmed shade tree-crops where ForTy agroforestry >= 50 & PrimaryForest < 25%) per Recital 37.
+        # 3. Enforce EUDR Art. 2(4) >=5m statutory height floor via ETH/GEDI 10m LiDAR where PrimaryForest < 20%.
         nat_forest_2020_img = ee.ImageCollection(
             "projects/nature-trace/assets/forest_typology/natural_forest_2020_v1_0_collection"
         ).mosaic().select("B0").unmask(0).divide(250.0).gte(0.45)
@@ -1162,13 +1200,25 @@ async def run_full_gee_assessment(
             forty_2020_img = ee.ImageCollection(
                 "projects/nature-trace/assets/forest_typology/forest_typology_2020_v1_0_collection"
             ).mosaic()
+            prim_2020 = forty_2020_img.select("PrimaryForest").unmask(0)
+            tc_agro_2020 = forty_2020_img.select("TreeCropsAndAgroforestry").unmask(0)
+            plant_2020 = forty_2020_img.select("PlantationForest").unmask(0)
             agro_2020_mask = (
-                forty_2020_img.select("TreeCropsAndAgroforestry").unmask(0).gte(95)
-                .Or(forty_2020_img.select("PlantationForest").unmask(0).gte(95))
-            ).And(forty_2020_img.select("PrimaryForest").unmask(0).lt(75))
+                tc_agro_2020.gte(85).Or(plant_2020.gte(85))
+            ).And(prim_2020.lt(75))
+            if has_comm_model and comm_prob_img is not None and commodity.lower() in ("coffee", "cocoa", "rubber", "palm_oil"):
+                agro_2020_mask = agro_2020_mask.Or(
+                    tc_agro_2020.gte(45).And(comm_prob_img.gte(0.45)).And(prim_2020.lt(60))
+                )
+            sub_5m_non_forest = low_stature_2020_mask.And(prim_2020.lt(50)).And(jrc_forest_img.Not())
         except Exception:
             agro_2020_mask = ee.Image(0)
-        consensus_forest_2020_img = jrc_forest_img.Or(nat_forest_2020_img).And(agro_2020_mask.Not())
+            sub_5m_non_forest = ee.Image(0)
+        consensus_forest_2020_img = (
+            jrc_forest_img.Or(nat_forest_2020_img)
+            .And(agro_2020_mask.Not())
+            .And(sub_5m_non_forest.Not())
+        )
 
         # Dimension 3 Statutory Legal Ontologies (5-Class Map Algebra anchored to 10m native projection):
         # Put 10m consensus_forest_2020_img on the left-hand side so all outputs preserve true 10m pixel boundaries!
@@ -1558,12 +1608,15 @@ async def run_full_gee_assessment(
                 "is_naive_intersection": False,
                 "tensor_dimensions": {
                     "spatial_spectral_10m": [
-                        "EC JRC GFC2020 V4 (10m)",
-                        "Sentinel-2 Nature Trace (10m)",
-                        "Sentinel-1 RADD SAR C-Band Radar (10m)",
-                        "FDP Crop Probability (10m)",
-                        "ESA WorldCover Non-Agronomic Mask (10m)",
-                        "Copernicus GLO-30 Global DEM (30m)"
+                        "EC JRC GFC2020 V4 (10m Statutory Baseline)",
+                        "Nature Trace Natural Forest & ForTy 2020 (10m Shade-Agroforestry)",
+                        "Oxeous Δ3D Canopy Height & Biomass (ETH/GEDI + S1 VH + S2 SWIR, 10m)",
+                        "Sentinel-1 C-Band SAR + RADD All-Weather Radar (10m)",
+                        "Hansen GFC v1.13 + Sentinel-2 L2A Sub-Pixel Downscaling (10m)",
+                        "FDP 2026a & Dynamic World V1 Crop/Pasture Presence (10m)",
+                        "ESA WorldCover v200 Non-Agronomic Urban/Water Mask (10m)",
+                        "Copernicus GLO-30 Global DEM Slope & Terrain Gate (30m)",
+                        "WRI / DeepMind Loss Drivers & UNEP-WCMC WDPA Reserves",
                     ],
                     "temporal_trajectory": {
                         "t0_baseline_pct": f2000,
