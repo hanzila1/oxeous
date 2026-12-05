@@ -20,6 +20,58 @@ logger = logging.getLogger(__name__)
 GEOD = pyproj.Geod(ellps="WGS84")
 
 
+def _geodesic_area_ha(geom: Any) -> float:
+    """Compute exact WGS84 ellipsoidal area in hectares via pyproj.Geod."""
+    try:
+        area_m2, _ = GEOD.geometry_area_perimeter(geom)
+        return round(abs(area_m2) / 10000.0, 2)
+    except Exception:
+        return 0.0
+
+
+def _make_hole_free(geom: Any) -> Any:
+    """
+    Guarantee TRACES NT hole-free topology: if Boolean subtraction leaves interior
+    donut holes inside a Polygon, bridge each interior ring to the nearest point on
+    the exterior boundary with a sub-meter (1.1 m) hairline slit so every output
+    Polygon has zero interior rings (len(interiors) == 0).
+    """
+    try:
+        from shapely.ops import nearest_points, unary_union
+
+        def _clean_single_poly(p: shapely.geometry.Polygon) -> Any:
+            if not p.interiors:
+                return p
+            slits = []
+            for ring in p.interiors:
+                hole_poly = shapely.geometry.Polygon(ring)
+                pt_ext, pt_int = nearest_points(p.exterior, hole_poly.exterior)
+                slit = shapely.geometry.LineString([pt_ext, pt_int]).buffer(0.000005, cap_style=2)
+                slits.append(slit)
+            bridged = p.difference(unary_union(slits))
+            if not bridged.is_valid:
+                bridged = shapely.make_valid(bridged)
+            return bridged
+
+        if isinstance(geom, shapely.geometry.Polygon):
+            out = _clean_single_poly(geom)
+        elif isinstance(geom, (shapely.geometry.MultiPolygon, shapely.geometry.GeometryCollection)):
+            parts = []
+            for g in geom.geoms:
+                if isinstance(g, shapely.geometry.Polygon) and g.area > 1e-10:
+                    cleaned = _clean_single_poly(g)
+                    if isinstance(cleaned, shapely.geometry.Polygon):
+                        parts.append(cleaned)
+                    elif hasattr(cleaned, "geoms"):
+                        parts.extend(sp for sp in cleaned.geoms if isinstance(sp, shapely.geometry.Polygon) and sp.area > 1e-10)
+            out = shapely.geometry.MultiPolygon(parts) if len(parts) > 1 else (parts[0] if parts else geom)
+        else:
+            return geom
+        return out if not out.is_empty else geom
+    except Exception:
+        return geom
+
+
 def _round_coords(geom_dict: dict[str, Any], decimals: int = 6) -> dict[str, Any]:
     """Ensure coordinates adhere strictly to EUDR 6-decimal EPSG:4326 standard."""
     def _recurse(item: Any) -> Any:
@@ -115,7 +167,7 @@ def decompose_parcel_geometry(
                 if not clipped_viol.is_empty and clipped_viol.area > 0:
                     diff_clean = poly.difference(clipped_viol)
                     if not diff_clean.is_empty:
-                        clean_geom = diff_clean
+                        clean_geom = _make_hole_free(diff_clean)
                         violation_geom = clipped_viol
                         used_real_raster_vectors = True
         except Exception as vec_err:
@@ -146,8 +198,13 @@ def decompose_parcel_geometry(
     elif violation_geom.is_empty:
         violation_geom = None
 
-    actual_compliant_ha = round(total_parcel_ha * compliant_ratio, 2)
-    actual_carved_ha = round(total_parcel_ha * loss_ratio, 2)
+    geod_clean = _geodesic_area_ha(clean_geom) if used_real_raster_vectors else 0.0
+    if used_real_raster_vectors and 0.0 < geod_clean < total_parcel_ha:
+        actual_compliant_ha = geod_clean
+        actual_carved_ha = round(max(0.01, total_parcel_ha - geod_clean), 2)
+    else:
+        actual_compliant_ha = round(total_parcel_ha * compliant_ratio, 2)
+        actual_carved_ha = round(total_parcel_ha * loss_ratio, 2)
 
     compliant_feature = {
         "type": "Feature",

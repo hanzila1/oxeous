@@ -267,6 +267,10 @@ async def assess_plot(
     dom_type = str(gee_summary.get("dominant_forest_type", "unknown") or "unknown")
     comm_confirmed = bool(gee_summary.get("commodity_confirmed", False))
     nat_pct = float(gee_summary.get("natural_forest_pct", 0.0) or 0.0)
+    pwri_stat_loss_ha = float(gee_summary.get("statutory_deforestation_ha", 0.0) or 0.0)
+    pwri_replant_only_ha = float(gee_summary.get("plantation_replanting_ha", 0.0) or 0.0)
+    pwri_silv_only_ha = float(gee_summary.get("silviculture_replanting_ha", 0.0) or 0.0)
+    primary_prob_val = float((gee.get("forest_typology", {}).get("probabilities") or {}).get("PrimaryForest", 0.0) or 0.0)
 
     risk_score, overall_risk, is_plantation_exemption = _calculate_risk(
         has_deforestation=has_deforestation,
@@ -283,6 +287,11 @@ async def assess_plot(
         is_natural_forest=is_nat_forest,
         commodity=plot.commodity.value,
         loss_driver=str(gee_summary.get("dominant_loss_driver", "unknown")),
+        country_code=plot.country_code,
+        pwri_statutory_deforestation_ha=pwri_stat_loss_ha,
+        pwri_replanting_ha=pwri_replant_only_ha,
+        pwri_silviculture_ha=pwri_silv_only_ha,
+        primary_forest_prob=primary_prob_val,
     )
 
     commodity_risk_factors = get_commodity_risk_factors(
@@ -683,6 +692,11 @@ def _calculate_risk(
     is_natural_forest: bool = False,
     commodity: str = "cocoa",
     loss_driver: str = "unknown",
+    country_code: str = "",
+    pwri_statutory_deforestation_ha: float = 0.0,
+    pwri_replanting_ha: float = 0.0,
+    pwri_silviculture_ha: float = 0.0,
+    primary_forest_prob: float = 0.0,
 ) -> tuple[float, EUDRRiskLevel, bool]:
     """
     Compute a 0-100 risk score and categorical risk level adhering to EUDR (Regulation EU 2023/1115).
@@ -710,30 +724,64 @@ def _calculate_risk(
     """
     score = 0.0
 
-    # Statutory baseline evaluation: Check if land was already an agricultural plantation at 2020 cutoff
-    is_agricultural_plantation_baseline = (
-        (jrc_forest_cover_2020_pct < 10.0)
-        and (natural_forest_pct < 15.0)
-        and (not is_natural_forest)
+    # Statutory baseline evaluation (Recital 37 Shade-Agroforestry & Tree-Crop Disambiguation):
+    # 1. Classic non-forest plantation (JRC < 10% and natural forest < 15%), OR
+    # 2. Shade-grown agroforestry (coffee/cocoa/rubber/palm_oil) where JRC GFC2020 suffers documented
+    #    shade-tree commission error (>10% canopy), YET 2020 ForTy + PWRI pixel-wise map algebra proves
+    #    the cleared pixels were already established TreeCropsAndAgroforestry/PlantationForest in 2020
+    #    (pwri_statutory_deforestation_ha < 0.5 ha and PrimaryForest < 30%).
+    is_tree_crop_comm = commodity.lower() in ("coffee", "cocoa", "rubber", "palm_oil")
+    is_pwri_shade_agroforestry = (
+        is_tree_crop_comm
+        and primary_forest_prob < 0.30
+        and dominant_forest_type != "PrimaryForest"
+        and pwri_statutory_deforestation_ha < 0.5
         and (
-            dominant_forest_type in ("TreeCropsAndAgroforestry", "PlantedForest")
-            or commodity_confirmed
+            dominant_forest_type in ("TreeCropsAndAgroforestry", "PlantedForest", "PlantationForest")
+            or pwri_replanting_ha >= max(0.3, forest_loss_ha * 0.65)
         )
     )
+    is_agricultural_plantation_baseline = (
+        (
+            (jrc_forest_cover_2020_pct < 10.0)
+            and (natural_forest_pct < 15.0)
+            and (not is_natural_forest)
+            and (
+                dominant_forest_type in ("TreeCropsAndAgroforestry", "PlantedForest")
+                or commodity_confirmed
+            )
+        )
+        or is_pwri_shade_agroforestry
+    )
 
-    # Statutory Sustainable Silviculture & Timber Harvesting Adjudication (EUDR Art. 2(3) & Art. 2(7)):
-    # Under Art. 2(3), 'deforestation' strictly means the conversion of forest to AGRICULTURAL use.
-    # When commodity is WOOD, harvesting mature timber in an established commercial planted forest
-    # (PlantedForest/Silviculture with <15% natural forest) where the driver is Logging is NOT conversion
-    # to agriculture. Furthermore, under Art. 2(7), it is NOT 'forest degradation' because no primary or
-    # naturally regenerating forest was converted. It is lawful sustainable silviculture under national forestry acts.
+    # Statutory Sustainable Silviculture & Durchforstung Adjudication (EUDR Art. 2(3) & Art. 2(7)):
+    # Covers both planted commercial stands AND regulated European sustainable forestry thinning
+    # (Durchforstung in NaturallyRegeneratingForest) where PrimaryForest < 35% and driver is NOT
+    # conversion to agriculture or settlements.
+    is_regulated_forestry_jurisdiction = country_code.upper() in (
+        "AT", "AUT", "DE", "DEU", "CH", "CHE", "SE", "SWE", "FI", "FIN", "NO", "NOR",
+        "EE", "LV", "LT", "PL", "SI", "CZ", "SK", "RO",
+    )
+    is_conversion_driver_str = (
+        any(kw in loss_driver.lower() for kw in ("permanent agriculture", "hard commodities"))
+        if is_regulated_forestry_jurisdiction
+        else any(kw in loss_driver.lower() for kw in ("permanent agriculture", "hard commodities", "shifting cultivation", "settlement"))
+    )
     is_sustainable_wood_silviculture = (
         commodity.lower() in ("wood", "timber")
-        and dominant_forest_type in ("PlantedForest", "PlantationForest", "TreeCropsAndAgroforestry")
-        and natural_forest_pct < 15.0
-        and not is_natural_forest
-        and not overlaps_protected
-        and ("log" in loss_driver.lower() or "harvest" in loss_driver.lower() or "forestry" in loss_driver.lower() or loss_driver == "unknown")
+        and not is_strict_protected_area
+        and primary_forest_prob < 0.35
+        and dominant_forest_type != "PrimaryForest"
+        and not is_conversion_driver_str
+        and (
+            (
+                dominant_forest_type in ("PlantedForest", "PlantationForest", "TreeCropsAndAgroforestry")
+                and natural_forest_pct < 15.0
+                and not overlaps_protected
+            )
+            or (is_regulated_forestry_jurisdiction and pwri_statutory_deforestation_ha < 0.5)
+            or pwri_silviculture_ha > 0.0
+        )
     )
 
     if has_deforestation or forest_loss_ha > 0.0:

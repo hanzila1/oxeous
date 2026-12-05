@@ -371,7 +371,7 @@ export async function parseBatchFile(file: File): Promise<ParsedPlot[]> {
   const filename = file.name;
   const ext = filename.split(".").pop()?.toLowerCase() || "";
 
-  if (ext === "zip") {
+  if (ext === "zip" || ext === "kmz") {
     const zip = await JSZip.loadAsync(file);
     const allPlots: ParsedPlot[] = [];
 
@@ -424,6 +424,6 @@ export async function parseBatchFile(file: File): Promise<ParsedPlot[]> {
     return parseKmlContent(text, filename);
   }
 
-  throw new Error(`Unsupported file type: .${ext}. Please upload .geojson, .csv, .kml, or .zip`);
+  throw new Error(`Unsupported file type: .${ext}. Please upload .geojson, .csv, .kml, .kmz, or .zip`);
 }
 

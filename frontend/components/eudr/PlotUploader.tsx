@@ -449,7 +449,7 @@ export default function PlotUploader({ onPlotReady, disabled }: Props) {
         <input
           ref={fileRef}
           type="file"
-          accept=".geojson,.json,.csv,.tsv,.txt,.kml,.zip"
+          accept=".geojson,.json,.csv,.tsv,.txt,.kml,.kmz,.zip"
           className="hidden"
           onChange={(e) => {
             if (e.target.files?.[0]) handleFile(e.target.files[0]);

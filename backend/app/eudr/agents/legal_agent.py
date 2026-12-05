@@ -35,17 +35,28 @@ class StatutoryLegalSubagent:
         commodity_confirmed = bool(gee_summary.get("commodity_confirmed", False))
         loss_driver = str(gee_summary.get("dominant_loss_driver", "unknown") or "unknown")
 
-        # Statutory Agricultural Plantation Exemption evaluation:
-        # EUDR Article 2(4) excludes agricultural plantations from the definition of 'forest'.
-        # EUDR Article 2(5) excludes agricultural use from deforestation when canopy loss is part of cyclical replanting.
-        is_tree_crop = commodity.lower() in ("rubber", "oil_palm", "cocoa", "coffee")
-        is_plantation_type = any(kw in forest_type for kw in ["plantation", "tree crops", "crop", "agroforestry", "agriculture"])
-        is_low_jrc_baseline = (jrc_pct < 5.0)
+        # Statutory Agricultural Plantation & Shade-Agroforestry Exemption (Art. 2(4), 2(5) & Recital 37)
+        # AND Sustainable Silviculture / Durchforstung (Art. 2(3) & 2(7)):
+        # Strict guard: NEVER exempt if PWRI pixel-wise map algebra confirmed >=0.5 ha of true primary/natural
+        # forest conversion (statutory_deforestation_ha >= 0.5)!
+        stat_defor_ha = float(gee_summary.get("statutory_deforestation_ha", 0.0) or 0.0)
+        replant_ha = float(gee_summary.get("plantation_replanting_ha", 0.0) or 0.0)
+        silv_ha = float(gee_summary.get("silviculture_replanting_ha", 0.0) or 0.0)
+        is_silv_exempt = bool(gee_summary.get("is_silviculture_exemption", False)) or (
+            commodity.lower() in ("wood", "timber") and silv_ha > 0 and stat_defor_ha < 0.5
+        )
+
+        is_tree_crop = commodity.lower() in ("rubber", "oil_palm", "palm_oil", "cocoa", "coffee")
+        is_plantation_type = any(kw in forest_type for kw in ["plantation", "tree crops", "treecrops", "crop", "agroforestry", "agriculture"])
+        is_low_jrc_baseline = (jrc_pct < 10.0)
 
         is_replanting_exempt = (
-            has_loss
-            and (is_plantation_type or is_low_jrc_baseline or commodity_confirmed)
-            and is_tree_crop
+            (has_loss or loss_ha >= 0.5)
+            and stat_defor_ha < 0.5
+            and (
+                (is_tree_crop and (is_plantation_type or is_low_jrc_baseline or replant_ha >= 0.3))
+                or is_silv_exempt
+            )
         )
 
         confidence = 0.96

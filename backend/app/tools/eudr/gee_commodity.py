@@ -1150,31 +1150,55 @@ async def run_full_gee_assessment(
             except Exception:
                 has_comm_model = False
 
-        # Multi-Sensor Consensus 2020 Statutory Forest Baseline:
-        # Fuse EC JRC GFC2020 V4 (10m) with Nature Trace 2020 Sentinel-2 Natural Forest (10m)
-        # to eliminate JRC peat/swamp forest omission errors in tropical frontiers.
+        # Multi-Sensor Consensus 2020 Statutory Forest Baseline (Recital 37 Shade-Agroforestry Disambiguation):
+        # 1. Fuse EC JRC GFC2020 V4 (10m) with Nature Trace 2020 Sentinel-2 Natural Forest (10m).
+        # 2. Exclude pixels already established at the 2020 cutoff as TreeCropsAndAgroforestry or PlantationForest
+        #    (where PrimaryForest < 30%) per EUDR Art. 2(4), Art. 2(5) & Recital 37 — preventing JRC's documented
+        #    shade-canopy commission errors on Peruvian/Ethiopian/São Tomé shade-grown coffee & cocoa!
         nat_forest_2020_img = ee.ImageCollection(
             "projects/nature-trace/assets/forest_typology/natural_forest_2020_v1_0_collection"
         ).mosaic().select("B0").unmask(0).divide(250.0).gte(0.45)
-        consensus_forest_2020_img = jrc_forest_img.Or(nat_forest_2020_img)
+        try:
+            forty_2020_img = ee.ImageCollection(
+                "projects/nature-trace/assets/forest_typology/forest_typology_2020_v1_0_collection"
+            ).mosaic()
+            agro_2020_mask = (
+                forty_2020_img.select("TreeCropsAndAgroforestry").unmask(0).gte(95)
+                .Or(forty_2020_img.select("PlantationForest").unmask(0).gte(95))
+            ).And(forty_2020_img.select("PrimaryForest").unmask(0).lt(75))
+        except Exception:
+            agro_2020_mask = ee.Image(0)
+        consensus_forest_2020_img = jrc_forest_img.Or(nat_forest_2020_img).And(agro_2020_mask.Not())
 
         # Dimension 3 Statutory Legal Ontologies (5-Class Map Algebra anchored to 10m native projection):
         # Put 10m consensus_forest_2020_img on the left-hand side so all outputs preserve true 10m pixel boundaries!
-        # Class 1: Exempt Agricultural Replanting (EUDR Art. 2(5))
+        # Class 1: Exempt Agricultural / Shade-Agroforestry Replanting (EUDR Art. 2(4), 2(5) & Recital 37)
         replanting_img = consensus_forest_2020_img.Not().And(post_cutoff_img)
         statutory_candidate_img = consensus_forest_2020_img.And(post_cutoff_img)
 
-        # Class 2: Exempt Sustainable Silviculture (EUDR Art. 2(3)/2(7))
-        # Rotational timber harvesting / selective thinning in managed commercial forests without land-use conversion.
-        is_wood = commodity.lower() in ["wood", "timber", "paper", "forestry"]
+        # Class 2: Exempt Sustainable Silviculture / Durchforstung (EUDR Art. 2(3)/2(7))
+        # Selective thinning & rotational harvesting in managed / naturally regenerating forestry stands WITHOUT
+        # primary-forest destruction (Art. 2(7)) or conversion to agriculture/settlements (Art. 2(3)).
+        is_wood = commodity.lower() in ["wood", "timber", "paper", "forestry", "pulp"]
+        primary_prob = float((typology.get("probabilities") or {}).get("PrimaryForest", 0.0) or 0.0)
+        is_primary_stand = (dom_type == "PrimaryForest") or (primary_prob >= 0.35)
+        is_eu_forestry = country_code.upper() in ["AT", "AUT", "DE", "DEU", "CH", "CHE", "SE", "SWE", "FI", "FIN", "NO", "NOR", "EE", "LV", "LT", "PL", "SI", "CZ", "SK", "RO"]
+        # Note: WRI Drivers is 1km coarse resolution and often attributes Alpine valley forestry near villages to class 6;
+        # in regulated European forestry, only agricultural conversion (1, 2) disqualifies Durchforstung.
+        is_conversion_driver = (
+            drivers.get("dominant_driver_id") in ({1, 2} if is_eu_forestry else {1, 2, 3, 6})
+        )
         is_managed_stand = (
-            dom_type in ["PlantedForest", "ManagedConiferous", "CommercialForest", "TreeCropsAndAgroforestry"]
+            dom_type in ["PlantedForest", "PlantationForest", "ManagedConiferous", "CommercialForest", "TreeCropsAndAgroforestry"]
             or is_plantation_crop
-            or country_code.upper() in ["AT", "AUT", "DE", "DEU", "SE", "SWE", "FI", "FIN", "NO", "NOR", "EE", "LV", "LT", "PL", "SI", "CZ", "SK"]
+            or is_eu_forestry
         )
         is_strict_pa = protected_areas.get("is_strict_protected_area", False)
+        is_lawful_silviculture = bool(
+            is_wood and is_managed_stand and (not is_strict_pa) and (not is_primary_stand) and (not is_conversion_driver)
+        )
 
-        if is_wood and is_managed_stand and not is_strict_pa:
+        if is_lawful_silviculture:
             silviculture_img = statutory_candidate_img
             statutory_deforest_raw_img = ee.Image(0)
         else:
@@ -1233,30 +1257,25 @@ async def run_full_gee_assessment(
         pwri_non_agronomic_pct = round((pwri_non_agronomic_ha / pwri_total_ha) * 100.0, 2) if pwri_total_ha > 0 else 0.0
         pwri_compliance_pct = round((pwri_compliant_ha / pwri_total_ha) * 100.0, 2) if pwri_total_ha > 0 else 100.0
 
-        # Check for Sustainable Silviculture Exemption under EUDR Art. 2(3) & 2(7)
-        is_wood_commodity = commodity.lower() in ("wood", "timber", "pulp", "paper")
-        is_forestry_region = (
-            typology.get("dominant_class", "").lower() in ("plantation", "managed planted forest", "planted forest")
-            or (is_wood_commodity and country_code.upper() in ("SE", "SWE", "FI", "FIN", "NO", "NOR", "EE", "EST", "LV", "LVA", "LT", "LTU", "DE", "DEU", "AT", "AUT", "PL", "POL", "RO", "ROU"))
-        )
-
-        if is_wood_commodity and is_forestry_region and pwri_true_loss_ha > 0:
-            pwri_silviculture_ha = pwri_true_loss_ha
-            pwri_true_loss_ha = 0.0
-            pwri_compliant_ha = round(max(0.0, pwri_total_ha - pwri_non_agronomic_ha), 2)
-            pwri_compliance_pct = 100.0
-        else:
-            pwri_silviculture_ha = 0.0
+        # Reconcile Sustainable Silviculture Exemption (Durchforstung) under EUDR Art. 2(3) & 2(7):
+        # Preserve silv_ha computed directly from silviculture_img (do not zero it out when true_loss_ha is already 0!)
+        is_wood_commodity = is_wood
+        is_forestry_region = is_managed_stand
+        if is_lawful_silviculture:
+            if pwri_true_loss_ha > 0:
+                pwri_silviculture_ha = round(pwri_silviculture_ha + pwri_true_loss_ha, 2)
+                pwri_true_loss_ha = 0.0
+            pwri_compliant_ha = round(max(0.0, pwri_total_ha - pwri_silviculture_ha - pwri_replant_ha - pwri_non_agronomic_ha), 2)
+            pwri_compliance_pct = round(max(0.0, 100.0 - pwri_non_agronomic_pct), 2) if pwri_non_agronomic_pct >= 15.0 else 100.0
 
         provenance_payload = f"{bbox}:{commodity}:{country_code}:{pwri_total_ha}:{pwri_true_loss_ha}:{pwri_replant_ha}:{pwri_silviculture_ha}:{pwri_non_agronomic_ha}:{f2020}"
         sha256_merkle = hashlib.sha256(provenance_payload.encode('utf-8')).hexdigest()
 
-        # Topographic Terrain (Copernicus 30m Global DEM for high latitudes >59N, SRTM 30m elsewhere)
+        # Topographic Terrain: European Copernicus GLO-30 Global 30m DEM globally (USGS SRTM fallback only)
         try:
-            mid_lat = (bbox[1] + bbox[3]) / 2.0
-            if abs(mid_lat) > 59.0:
+            try:
                 dem = ee.ImageCollection("COPERNICUS/DEM/GLO30").mosaic().select("DEM")
-            else:
+            except Exception:
                 dem = ee.Image("USGS/SRTMGL1_003")
             slope = ee.Terrain.slope(dem)
             topo_expr = ee.Image.cat([dem.rename("elev"), slope.rename("slope")]).reduceRegion(
@@ -1412,7 +1431,7 @@ async def run_full_gee_assessment(
         try:
             replant_10m_vis = consensus_forest_2020_img.Not().And(post_cutoff_10m_vis)
             stat_cand_10m_vis = consensus_forest_2020_img.And(post_cutoff_10m_vis)
-            if is_wood and is_managed_stand and not is_strict_pa:
+            if is_lawful_silviculture:
                 silv_10m_vis = stat_cand_10m_vis
                 stat_def_10m_vis = ee.Image(0)
             else:
