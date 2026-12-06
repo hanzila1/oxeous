@@ -630,7 +630,17 @@ def get_pwri_intersection_tiles(
                 .divide(250.0)
                 .gte(0.45)
             )
-            consensus_forest_2020 = jrc_forest.Or(nat_forest_2020)
+            try:
+                forty_2020 = ee.ImageCollection(
+                    "projects/nature-trace/assets/forest_typology/forest_typology_2020_v1_0_collection"
+                ).mosaic()
+                agro_2020 = (
+                    forty_2020.select("TreeCropsAndAgroforestry").unmask(0).gte(85)
+                    .Or(forty_2020.select("PlantationForest").unmask(0).gte(85))
+                ).And(forty_2020.select("PrimaryForest").unmask(0).lt(75))
+            except Exception:
+                agro_2020 = ee.Image(0)
+            consensus_forest_2020 = jrc_forest.Or(nat_forest_2020).And(agro_2020.Not())
         except Exception:
             consensus_forest_2020 = jrc_forest
 
@@ -712,10 +722,42 @@ def get_pwri_intersection_tiles(
             statutory_deforest = ee.Image(0)
 
         wc_map = ee.ImageCollection("ESA/WorldCover/v200").first().select("Map").unmask(0)
-        non_agronomic = (
-            wc_map.eq(50).Or(wc_map.eq(60)).Or(wc_map.eq(70)).Or(wc_map.eq(80))
-            .And(consensus_forest_2020.Not()).And(post_cutoff.Not())
-        )
+        wc_non_ag = wc_map.eq(50).Or(wc_map.eq(60)).Or(wc_map.eq(70)).Or(wc_map.eq(80))
+        try:
+            s2_ndwi_now = (
+                s2_recent.select(["B3", "B8"])
+                .reproject(crs=proj_10m)
+                .normalizedDifference(["B3", "B8"])
+                .unmask(-0.5)
+            )
+            s2_bsi_now = (
+                s2_recent.expression(
+                    "((B11 + B4) - (B8 + B2)) / ((B11 + B4) + (B8 + B2) + 1)",
+                    {
+                        "B11": s2_recent.select("B11"),
+                        "B4": s2_recent.select("B4"),
+                        "B8": s2_recent.select("B8"),
+                        "B2": s2_recent.select("B2"),
+                    },
+                )
+                .reproject(crs=proj_10m)
+                .unmask(-0.2)
+            )
+            s2_water = s2_ndwi_now.gt(0.05)
+            is_perennial = commodity.lower() in ("cocoa", "coffee", "rubber", "palm_oil", "wood", "timber", "forestry")
+            if is_perennial:
+                s2_bare_persistent = (
+                    s2_ndvi_now.lt(0.38).And(s2_ndvi_2020.lt(0.45))
+                ).Or(
+                    s2_ndvi_now.lt(0.34).And(s2_bsi_now.gt(-0.08))
+                )
+            else:
+                s2_bare_persistent = s2_ndvi_now.lt(0.22).And(s2_ndvi_2020.lt(0.25)).And(s2_bsi_now.gt(0.02))
+            non_ag_raw = wc_non_ag.Or(s2_water).Or(s2_bare_persistent)
+        except Exception:
+            non_ag_raw = wc_non_ag
+
+        non_agronomic = non_ag_raw.And(consensus_forest_2020.Not()).And(post_cutoff.Not())
 
         base_10m_zero = jrc_forest.multiply(0)
         classified_raster = (
@@ -745,7 +787,7 @@ def get_pwri_intersection_tiles(
                     {"label": "Plantation Replanting (Art. 2(5) Exempt)", "color": "#FFB703"},
                     {"label": "Sustainable Silviculture (Art. 2(3) Exempt)", "color": "#3B82C4"},
                     {"label": "Statutory Deforestation (Art. 3a Violation)", "color": "#E63946"},
-                    {"label": "Non-Agronomic / Urban / Water / No-Data", "color": "#64748B"},
+                    {"label": "Bare Land / Roads / Water / Urban (Non-Agronomic)", "color": "#64748B"},
                 ],
             },
         }
@@ -1103,7 +1145,17 @@ def get_sentinel2_timelapse(
                 .divide(250.0)
                 .gte(0.45)
             )
-            consensus_forest_2020 = jrc_forest.Or(nat_forest_2020)
+            try:
+                forty_2020 = ee.ImageCollection(
+                    "projects/nature-trace/assets/forest_typology/forest_typology_2020_v1_0_collection"
+                ).mosaic()
+                agro_2020 = (
+                    forty_2020.select("TreeCropsAndAgroforestry").unmask(0).gte(85)
+                    .Or(forty_2020.select("PlantationForest").unmask(0).gte(85))
+                ).And(forty_2020.select("PrimaryForest").unmask(0).lt(75))
+            except Exception:
+                agro_2020 = ee.Image(0)
+            consensus_forest_2020 = jrc_forest.Or(nat_forest_2020).And(agro_2020.Not())
         except Exception:
             consensus_forest_2020 = jrc_forest
         try:

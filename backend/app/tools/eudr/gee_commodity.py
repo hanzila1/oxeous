@@ -1262,15 +1262,53 @@ async def run_full_gee_assessment(
         mmu_deforest_img = statutory_deforest_raw_img.And(sieve_30m)
         statutory_deforest_img = mmu_deforest_img
 
-        # Class 4: Non-Agronomic / Urban / Water / No-Data (ESA WorldCover 10m v200)
-        # Excludes built-up infrastructure (50), bare rock/sand (60), snow/ice (70), and permanent water (80)
-        # so polygons drawn over cities, highways, or water bodies are never misclassified as clean farmland.
+        # Class 4: Non-Agronomic / Bare Land / Roads / River Sandbars / Urban / Water (10m Spectral + WorldCover)
+        # Fuses ESA WorldCover v200 (built-up 50, bare 60, snow 70, water 80) with native 10m Sentinel-2
+        # NDWI water & Bare Soil Index (BSI) + persistent low-NDVI detection so narrow rural dirt roads,
+        # river sandbars, rocky outcrops, and drying yards are excluded from clean agricultural yield capacity
+        # without ever misclassifying plowed annual soy fields or active post-2020 forest clearings.
         try:
             wc_map = ee.ImageCollection("ESA/WorldCover/v200").first().select("Map").unmask(0)
             wc_non_ag = wc_map.eq(50).Or(wc_map.eq(60)).Or(wc_map.eq(70)).Or(wc_map.eq(80))
-            non_agronomic_img = wc_non_ag.And(consensus_forest_2020_img.Not()).And(post_cutoff_img.Not())
+            try:
+                s2_ndwi_now = (
+                    s2_recent.select(["B3", "B8"])
+                    .reproject(crs=proj_10m)
+                    .normalizedDifference(["B3", "B8"])
+                    .unmask(-0.5)
+                )
+                s2_bsi_now = (
+                    s2_recent.expression(
+                        "((B11 + B4) - (B8 + B2)) / ((B11 + B4) + (B8 + B2) + 1)",
+                        {
+                            "B11": s2_recent.select("B11"),
+                            "B4": s2_recent.select("B4"),
+                            "B8": s2_recent.select("B8"),
+                            "B2": s2_recent.select("B2"),
+                        },
+                    )
+                    .reproject(crs=proj_10m)
+                    .unmask(-0.2)
+                )
+                s2_water = s2_ndwi_now.gt(0.05)
+                is_perennial_crop = commodity.lower() in ("cocoa", "coffee", "rubber", "palm_oil", "wood", "timber", "forestry")
+                if is_perennial_crop:
+                    # Perennial tree crops/stands stay vegetated year-round; persistent bare sandbars/roads/rock have low NDVI
+                    s2_bare_persistent = (
+                        s2_ndvi_now.lt(0.38).And(s2_ndvi_2020.lt(0.45))
+                    ).Or(
+                        s2_ndvi_now.lt(0.34).And(s2_bsi_now.gt(-0.08))
+                    )
+                else:
+                    # Annual row crops (soya) & seasonal pasture (cattle) use stricter persistent bare threshold
+                    s2_bare_persistent = s2_ndvi_now.lt(0.22).And(s2_ndvi_2020.lt(0.25)).And(s2_bsi_now.gt(0.02))
+                non_ag_raw = wc_non_ag.Or(s2_water).Or(s2_bare_persistent)
+            except Exception:
+                non_ag_raw = wc_non_ag
+
+            non_agronomic_img = non_ag_raw.And(consensus_forest_2020_img.Not()).And(post_cutoff_img.Not())
             if has_comm_model and comm_prob_img is not None:
-                non_agronomic_img = non_agronomic_img.And(comm_prob_img.lt(0.25))
+                non_agronomic_img = non_agronomic_img.And(comm_prob_img.lt(0.35))
         except Exception:
             non_agronomic_img = ee.Image(0)
 
