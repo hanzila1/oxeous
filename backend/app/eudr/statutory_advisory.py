@@ -260,8 +260,8 @@ def format_active_assessment_context_block(f: dict[str, Any]) -> str:
     """Format the active plot's empirical audit metrics into an authoritative context block for the LLM."""
     area_note = (
         f"≤ 4.0 ha: Governed by Art. 9(1)(d) Smallholder Single GPS Point rule. "
-        f"Oxeous elevated this coordinate into a 10m Microsoft Fields of The World (FTW) cadastral field polygon "
-        f"({f['area_ha']:.2f} ha) to guarantee spatial defensibility for customs."
+        f"Oxeous elevated this coordinate into a 2.5m Fields of the World — 2nd Edition (FTW 2e · 2017–2025 BoundaryVote) field boundary polygon "
+        f"({f['area_ha']:.2f} ha, with 10m Sentinel-2 canopy fallback) to guarantee spatial defensibility for customs."
         if f["area_ha"] <= 4.0
         else f"> 4.0 ha: Governed by Art. 9(1)(d) Strict Multi-Vertex Boundary Polygon Mandate. "
         f"Single GPS point is illegal under EUDR for plots over 4 ha."
@@ -321,10 +321,10 @@ Under **Regulation (EU) 2023/1115 Article 9(1)(d)**, the European Union establis
 * **Statutory Compliance**: Providing the producer's single GPS point is technically permissible for EU customs Box 44 declarations under Article 9(1)(d).
 * **The Real-World Dilemma**: Single GPS coordinates leave EU buyers vulnerable during competent authority audits because a single point cannot prove whether deforestation occurred 50 meters away on neighboring land.
 
-#### 3. How Oxeous & Microsoft Fields of The World (FTW) Solved This:
+#### 3. How Oxeous & Fields of the World (FTW 2nd Edition) Solved This:
 * When the producer submitted the single GPS point, Oxeous did not settle for a loose point or an arbitrary circular buffer.
-* We ran the **Microsoft Fields of The World (FTW)** machine learning model over high-resolution 10m Copernicus Sentinel-2 multi-spectral reflectance.
-* FTW automatically delineated the **exact organic cadastral field boundary ({f['area_ha']:.2f} ha)** around the farmer's point.
+* We queried **Fields of the World — 2nd Edition (2017–2025, 2.5 m BoundaryVote over ESA quarterly cloudless Sentinel-2 mosaics)** — with automatic 10 m Sentinel-2 bi-temporal fallback for shaded tree-crop canopies — and cross-checked the **2020 EUDR cutoff baseline** against **2025**.
+* FTW automatically delineated the **exact field boundary ({f['area_ha']:.2f} ha)** around the farmer's point.
 * **The Result**: The operator receives an airtight, audit-proof WGS84 multi-vertex polygon in their TRACES NT Due Diligence Statement (`{f['dds_id']}`), completely eliminating customs inquiry friction across EU ports."""
 
         else:
@@ -356,7 +356,7 @@ This parcel is rated **COMPLIANT (Risk Score {f['risk_score']:.1f}/100)** under 
    * Tree cover standing on December 31, 2020 was verified against the official **EC JRC GFC2020 10m baseline** ({f['jrc_baseline_pct']:.1f}% canopy). No deforestation has occurred on this land since that cutoff date.
 
 2. **Article 9(1)(d) Smallholder Cadastral Traceability Satisfied**:
-   * At **{f['area_ha']:.2f} ha**, the parcel satisfies EUDR traceability standards. Oxeous applied Microsoft Fields of the World (FTW) AI on Sentinel-2 imagery to delineate the exact multi-vertex cadastral field polygon, guaranteeing mathematical boundary closure and spatial certainty for customs.
+   * At **{f['area_ha']:.2f} ha**, the parcel satisfies EUDR traceability standards. Oxeous applied **Fields of the World — 2nd Edition (2.5 m BoundaryVote · 2017–2025)** with 10 m Sentinel-2 fallback to delineate the exact multi-vertex field boundary, guaranteeing mathematical boundary closure and spatial certainty for customs.
 {replant_clause}
 4. **Article 3(b) Legality & Protected Reserves Clear**:
    * The parcel exhibits **0.0% territorial overlap** with UNEP-WCMC World Database on Protected Areas (WDPA) and sovereign forest reserves.

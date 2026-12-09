@@ -982,7 +982,18 @@ function MapCanvasComponent() {
                 id: fillId,
                 type: "fill",
                 source: srcId,
-                paint: { "fill-color": "#00F5D4", "fill-opacity": 0.06 * targetOpacity },
+                paint: {
+                  "fill-color": [
+                    "match",
+                    ["get", "parcel_class"],
+                    "post_2020_new_field",
+                    "#F59E0B",
+                    "agroforestry_parcel",
+                    "#38BDF8",
+                    "#00F5D4",
+                  ],
+                  "fill-opacity": 0.08 * targetOpacity,
+                },
               }, before);
             }
             if (!map.getLayer(casingId)) {
@@ -1004,6 +1015,10 @@ function MapCanvasComponent() {
                   "line-color": [
                     "match",
                     ["get", "parcel_class"],
+                    "pre_2020_established_field",
+                    "#00F5D4",
+                    "post_2020_new_field",
+                    "#F59E0B",
                     "agroforestry_parcel",
                     "#38BDF8",
                     "#00F5D4",

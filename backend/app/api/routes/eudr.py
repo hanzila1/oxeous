@@ -257,21 +257,43 @@ async def analyze_plot(body: EUDRAnalysisRequest, request: Request) -> EUDRAnaly
         gee_layers = [GEEMapLayer(**lyr) for lyr in fallback_raw]
 
     if ftw_geojson and ftw_geojson.get("features"):
+        ftw_props = ftw_geojson.get("properties") or {}
+        used_v2 = bool(ftw_props.get("used_ftw_v2"))
         ftw_lyr = GEEMapLayer(
             id="ftw-field-boundaries",
-            label="FTW Field Boundaries · Art. 9(1)(d) (Vector)",
+            label=(
+                "FTW 2nd Edition · Field Boundaries (2.5m · 2020–2025)"
+                if used_v2
+                else "FTW Field Boundaries · Art. 9(1)(d) (10m S2)"
+            ),
             tile_url="",
             geojson_data=ftw_geojson,
             visible=False,
             opacity=0.95,
             legend={
-                "title": "FTW Connected Parcel Vector Mesh (10m S2)",
-                "classes": [
-                    {"label": "Cultivated Field Boundary (Vector)", "color": "#00F5D4"},
-                    {"label": "Agroforestry / Tree-Crop Parcel (Vector)", "color": "#38BDF8"},
-                ],
+                "title": (
+                    "Fields of the World — 2nd Edition (2.5m BoundaryVote · 2020 vs 2025)"
+                    if used_v2
+                    else "FTW Connected Parcel Vector Mesh (10m S2 Canopy Fallback)"
+                ),
+                "classes": (
+                    [
+                        {"label": "Pre-2020 Established Field (2020 & 2025)", "color": "#00F5D4"},
+                        {"label": "Post-2020 New Field Expansion (2025 Only)", "color": "#F59E0B"},
+                        {"label": "Cultivated Field Boundary (FTW 2e)", "color": "#38BDF8"},
+                    ]
+                    if used_v2
+                    else [
+                        {"label": "Cultivated Field Boundary (Vector)", "color": "#00F5D4"},
+                        {"label": "Agroforestry / Tree-Crop Parcel (Vector)", "color": "#38BDF8"},
+                    ]
+                ),
             },
-            dataset="Sentinel-2 Bi-Temporal Vector Mesh (Window A/B)",
+            dataset=(
+                "Fields of the World 2nd Edition (Source Cooperative · BoundaryVote 2.5m · CC-BY-4.0)"
+                if used_v2
+                else "Sentinel-2 Bi-Temporal Vector Mesh (FTW 2e Canopy Fallback)"
+            ),
             layer_type="ftw_boundaries",
         )
         gee_layers.insert(1 if gee_layers else 0, ftw_lyr)
@@ -417,7 +439,7 @@ async def _run_assessment_with_stream(
 ):
     """Run the full assessment pipeline and push results to the SSE queue."""
     try:
-        # EUDR Art. 9(1)(d): Auto-delineate smallholder Point into true 10m Sentinel-2 field boundary via FTW
+        # EUDR Art. 9(1)(d): Auto-delineate smallholder Point via FTW 2nd Edition (2.5m BoundaryVote) + 10m S2 fallback
         geom_type = plot.geometry.get("type") if isinstance(plot.geometry, dict) else None
         if geom_type == "Point":
             c = plot.geometry.get("coordinates", [])
@@ -426,8 +448,8 @@ async def _run_assessment_with_stream(
                 await progress_callback({
                     "step": "agent_log",
                     "id": "ingest",
-                    "label": "AI Field Boundary Delineation (10m FTW)",
-                    "detail": f"Smallholder point detected ({lat:.4f}, {lng:.4f}). Auto-tracing physical Sentinel-2 farm polygon via FTW model...",
+                    "label": "AI Field Boundary Delineation (FTW 2nd Edition)",
+                    "detail": f"Smallholder point detected ({lat:.4f}, {lng:.4f}). Querying FTW 2nd Edition 2.5m BoundaryVote (2020–2025)...",
                     "status": "active",
                 })
                 try:
@@ -440,11 +462,18 @@ async def _run_assessment_with_stream(
                     if ftw_res and ftw_res.get("geometry"):
                         plot.geometry = ftw_res["geometry"]
                         plot.area_ha = ftw_res.get("area_ha") or plot.area_ha or 4.0
+                        used_v2 = bool(ftw_res.get("used_ftw_v2"))
+                        src_tag = "FTW 2nd Edition 2.5m" if used_v2 else "10m S2 fallback"
+                        baseline_note = (
+                            " · confirmed in 2020 baseline"
+                            if ftw_res.get("exists_in_2020") is True
+                            else (" · new post-2020 field" if ftw_res.get("exists_in_2020") is False else "")
+                        )
                         await progress_callback({
                             "step": "agent_log",
                             "id": "ingest",
                             "label": "Plot Geometry & RFC 7946 Topology",
-                            "detail": f"Delineated 10m agricultural field polygon ({plot.area_ha:.2f} ha, {ftw_res.get('vertex_count', 16)} vertices, {int(ftw_res.get('confidence', 0.85)*100)}% conf)",
+                            "detail": f"Delineated via {src_tag} ({plot.area_ha:.2f} ha, {ftw_res.get('vertex_count', 16)} vertices, {int(ftw_res.get('confidence', 0.85)*100)}% conf{baseline_note})",
                             "status": "done",
                         })
                 except Exception as ftw_err:
@@ -586,21 +615,43 @@ async def _run_assessment_with_stream(
                     )
 
         if ftw_geojson and ftw_geojson.get("features"):
+            ftw_props = ftw_geojson.get("properties") or {}
+            used_v2 = bool(ftw_props.get("used_ftw_v2"))
             ftw_layer = {
                 "id": "ftw-field-boundaries",
-                "label": "FTW Field Boundaries · Art. 9(1)(d) (Vector)",
+                "label": (
+                    "FTW 2nd Edition · Field Boundaries (2.5m · 2020–2025)"
+                    if used_v2
+                    else "FTW Field Boundaries · Art. 9(1)(d) (10m S2)"
+                ),
                 "tile_url": "",
                 "geojson_data": ftw_geojson,
                 "visible": False,
                 "opacity": 0.95,
                 "legend": {
-                    "title": "FTW Connected Parcel Vector Mesh (10m S2)",
-                    "classes": [
-                        {"label": "Cultivated Field Boundary (Vector)", "color": "#00F5D4"},
-                        {"label": "Agroforestry / Tree-Crop Parcel (Vector)", "color": "#38BDF8"},
-                    ],
+                    "title": (
+                        "Fields of the World — 2nd Edition (2.5m BoundaryVote · 2020 vs 2025)"
+                        if used_v2
+                        else "FTW Connected Parcel Vector Mesh (10m S2 Canopy Fallback)"
+                    ),
+                    "classes": (
+                        [
+                            {"label": "Pre-2020 Established Field (2020 & 2025)", "color": "#00F5D4"},
+                            {"label": "Post-2020 New Field Expansion (2025 Only)", "color": "#F59E0B"},
+                            {"label": "Cultivated Field Boundary (FTW 2e)", "color": "#38BDF8"},
+                        ]
+                        if used_v2
+                        else [
+                            {"label": "Cultivated Field Boundary (Vector)", "color": "#00F5D4"},
+                            {"label": "Agroforestry / Tree-Crop Parcel (Vector)", "color": "#38BDF8"},
+                        ]
+                    ),
                 },
-                "dataset": "Sentinel-2 Bi-Temporal Vector Mesh (Window A/B)",
+                "dataset": (
+                    "Fields of the World 2nd Edition (Source Cooperative · BoundaryVote 2.5m · CC-BY-4.0)"
+                    if used_v2
+                    else "Sentinel-2 Bi-Temporal Vector Mesh (FTW 2e Canopy Fallback)"
+                ),
                 "layer_type": "ftw_boundaries",
             }
             insert_idx = 1 if gee_layers else 0
@@ -1378,10 +1429,11 @@ async def get_plot_sentinel_timelapse(request: Request):
 @router.post("/ftw-delineate")
 async def ftw_delineate_plot_boundary(request: Request) -> dict[str, Any]:
     """
-    Bi-temporal Sentinel-2 L2A agricultural parcel boundary delineation (FTW architecture +
-    Planetary Computer STAC Window A/B scene discovery) for EUDR Article 9(1)(d) compliance.
-    Converts a single GPS coordinate (lat, lng) or rough bounding box into a multi-vertex
-    6-decimal WGS84 parcel polygon.
+    Agricultural parcel boundary delineation powered by Fields of the World (FTW)
+    2nd Edition (2017–2025, 2.5 m BoundaryVote via Source Cooperative, CC-BY-4.0)
+    with automatic 10 m bi-temporal Sentinel-2 L2A fallback for dense tree-canopy
+    and shade-grown agroforestry plots. Converts a single GPS coordinate (lat, lng)
+    or rough geometry into a 6-decimal WGS84 parcel polygon for EUDR Art. 9(1)(d).
     """
     from ...eudr.ftw_delineation import delineate_field_boundary
 

@@ -51,6 +51,9 @@ interface FTWSnapMeta {
   window_a_date?: string;
   window_b_date?: string;
   mode: string;
+  used_ftw_v2?: boolean;
+  ftw_edition?: string;
+  exists_in_2020?: boolean | null;
 }
 
 const COMMODITIES: { value: EUDRCommodity; label: string; icon: typeof Coffee }[] = [
@@ -338,19 +341,30 @@ export default function PlotUploader({ onPlotReady, disabled }: Props) {
       const data = await res.json();
       setGeometry(data.geometry);
       if (data.ftw_geojson && data.ftw_geojson.features?.length) {
+        const usedV2 = Boolean(data.used_ftw_v2);
         addLayer({
           id: "ftw-field-boundaries",
-          label: "FTW Field Boundaries · Art. 9(1)(d) (Vector)",
+          label: usedV2
+            ? "FTW 2nd Edition · Field Boundaries (2.5m · 2020–2025)"
+            : "FTW Field Boundaries · Art. 9(1)(d) (10m S2)",
           type: "geojson",
           geojsonData: data.ftw_geojson,
           visible: true,
           opacity: 0.95,
           legend: {
-            title: "FTW Connected Parcel Vector Mesh (10m S2)",
-            classes: [
-              { label: "Cultivated Field Boundary (Vector)", color: "#00F5D4" },
-              { label: "Agroforestry / Tree-Crop Parcel (Vector)", color: "#38BDF8" },
-            ],
+            title: usedV2
+              ? "Fields of the World — 2nd Edition (2.5m BoundaryVote · 2020 vs 2025)"
+              : "FTW Connected Parcel Vector Mesh (10m S2 Fallback)",
+            classes: usedV2
+              ? [
+                  { label: "Pre-2020 Established Field (2020 & 2025)", color: "#00F5D4" },
+                  { label: "Post-2020 New Field Expansion (2025 Only)", color: "#F59E0B" },
+                  { label: "Cultivated Field Boundary (FTW 2e)", color: "#38BDF8" },
+                ]
+              : [
+                  { label: "Cultivated Field Boundary (Vector)", color: "#00F5D4" },
+                  { label: "Agroforestry / Tree-Crop Parcel (Vector)", color: "#38BDF8" },
+                ],
           } as unknown as import("@oxeous/shared-types").AnalysisResponse["legend"],
           analysisType: "land_disturbance",
           layer_type: "ftw_boundaries",
@@ -359,7 +373,8 @@ export default function PlotUploader({ onPlotReady, disabled }: Props) {
       setDetectedCountryCode(data.country_code || "");
       setDetectedCountryName(data.country_name || "");
       setDetectedAreaHa(data.area_ha);
-      setFilename(`Art. 9(1)(d) Parcel (${data.area_ha} ha · ${data.vertex_count} pts)`);
+      const editionShort = data.used_ftw_v2 ? "FTW 2e 2.5m" : "10m S2";
+      setFilename(`${editionShort} Parcel (${data.area_ha} ha · ${data.vertex_count} pts)`);
       setSnapMeta({
         area_ha: data.area_ha,
         vertex_count: data.vertex_count,
@@ -367,6 +382,9 @@ export default function PlotUploader({ onPlotReady, disabled }: Props) {
         window_a_date: data.window_a_date,
         window_b_date: data.window_b_date,
         mode: data.mode,
+        used_ftw_v2: Boolean(data.used_ftw_v2),
+        ftw_edition: data.ftw_edition,
+        exists_in_2020: data.exists_in_2020 ?? null,
       });
 
       const bbox = extractBboxFromGeometry(data.geometry);
@@ -514,7 +532,15 @@ export default function PlotUploader({ onPlotReady, disabled }: Props) {
               <CheckCircle2 className="w-4 h-4 text-[#315F50] flex-shrink-0" />
               <div className="min-w-0">
                 <p className="text-xs text-[#315F50] font-semibold truncate">
-                  {snapMeta ? "Field Boundary Snapped" : "Geometry Loaded"}
+                  {snapMeta
+                    ? snapMeta.used_ftw_v2
+                      ? snapMeta.exists_in_2020 === true
+                        ? "FTW 2nd Ed. Snapped · Pre-2020 Field"
+                        : snapMeta.exists_in_2020 === false
+                          ? "FTW 2nd Ed. Snapped · Post-2020 New Field"
+                          : "FTW 2nd Ed. Boundary Snapped (2.5m)"
+                      : "Field Boundary Snapped (10m S2)"
+                    : "Geometry Loaded"}
                 </p>
                 <p className="text-[10px] text-[#747F88] truncate font-mono">
                   {filename || "Drawn on map"}

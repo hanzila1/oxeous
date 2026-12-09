@@ -39,6 +39,11 @@ except ImportError:
     watershed = None
 
 from ..data.stac_client import search_planetary_computer_bitemporal
+from .ftw_v2_client import (
+    FTW_V2_CATALOG_URL,
+    find_ftw_v2_seed_parcel_sync,
+    query_ftw_v2_network_with_2020_baseline_sync,
+)
 from .spatial_jurisdiction import compute_geodesic_metrics, resolve_jurisdiction_from_coordinates
 
 logger = logging.getLogger(__name__)
@@ -562,9 +567,14 @@ def _build_parcel_network_from_tensor(
 
 def extract_ftw_parcel_network_sync(geometry: dict[str, Any]) -> Optional[dict[str, Any]]:
     """
-    Extract a sharp, connected planar GeoJSON FeatureCollection of agricultural field
-    boundaries across the full plot and surrounding landscape using bi-temporal
-    10m Sentinel-2 L2A superpixel instance segmentation + planar graph vectorization.
+    Extract a sharp, connected GeoJSON FeatureCollection of agricultural field boundaries
+    across the plot and surrounding landscape.
+
+    Tier 1 (Primary): Fields of the World — 2nd Edition (2017–2025, 2.5 m BoundaryVote,
+      CC-BY-4.0 via Source Cooperative PMTiles), cross-checking 2025 parcels against the
+      2020 EUDR statutory cutoff year (`pre_2020_established_field` vs `post_2020_new_field`).
+    Tier 2 (Automatic Fallback): Live 10 m bi-temporal Sentinel-2 L2A superpixel segmentation
+      when FTW 2nd Edition has a closed-canopy/shade-agroforestry gap.
     """
     try:
         shp = make_valid(shape(geometry)) if geometry and geometry.get("type") in ("Polygon", "MultiPolygon") else None
@@ -580,9 +590,39 @@ def extract_ftw_parcel_network_sync(geometry: dict[str, Any]) -> Optional[dict[s
             seed_lng, seed_lat, half_m, _ = _extract_seed_and_extent(
                 lat=None, lng=None, geometry=geometry, target_area_ha=16.0
             )
-        cache_key = f"ftw_v3:{round(seed_lng, 4)}:{round(seed_lat, 4)}:{round(half_m, -1)}"
+        cache_key = f"ftw_2e_v1:{round(seed_lng, 4)}:{round(seed_lat, 4)}:{round(half_m, -1)}"
         if cache_key in _FTW_MESH_CACHE:
             return _FTW_MESH_CACHE[cache_key]
+
+        deg_lat = half_m / 111_320.0
+        deg_lng = half_m / max(20_000.0, 111_320.0 * math.cos(math.radians(seed_lat)))
+        bbox = (
+            seed_lng - deg_lng,
+            seed_lat - deg_lat,
+            seed_lng + deg_lng,
+            seed_lat + deg_lat,
+        )
+
+        # Tier 1: Fields of the World 2nd Edition (2.5m BoundaryVote · 2025 vs 2020 cutoff)
+        try:
+            fc_v2, summary_v2 = query_ftw_v2_network_with_2020_baseline_sync(
+                bbox=bbox,
+                target_geometry=geometry,
+                max_features=180,
+            )
+            if fc_v2 and fc_v2.get("features"):
+                logger.info(
+                    "FTW 2nd Edition hit: %d parcels (2020 baseline: %d, pre-2020=%.1f%%)",
+                    len(fc_v2["features"]),
+                    summary_v2.get("fields_2020_count", 0),
+                    summary_v2.get("pre_2020_established_pct", 0.0),
+                )
+                _FTW_MESH_CACHE[cache_key] = fc_v2
+                return fc_v2
+        except Exception as v2_exc:
+            logger.warning("FTW 2nd Edition lookup fallback to 10m S2: %s", v2_exc)
+
+        # Tier 2: Automatic 10m Sentinel-2 bi-temporal fallback (shade-grown coffee/cocoa/forest)
         if cv2 is None or slic is None or watershed is None:
             return None
         tensor_raw, bbox = _fetch_bitemporal_s2_patch_sync(seed_lng, seed_lat, half_m, grid_size=112)
@@ -590,6 +630,11 @@ def extract_ftw_parcel_network_sync(geometry: dict[str, Any]) -> Optional[dict[s
             return None
         fc = _build_parcel_network_from_tensor(tensor_raw, bbox, geometry)
         if fc and fc.get("features"):
+            fc["properties"] = {
+                "edition": "Sentinel-2 10m Fallback (FTW 2e Canopy Gap)",
+                "method": "Bi-Temporal 10m Sentinel-2 Planar Vectorization",
+                "used_ftw_v2": False,
+            }
             _FTW_MESH_CACHE[cache_key] = fc
         return fc
     except Exception as exc:
@@ -743,66 +788,116 @@ async def delineate_field_boundary(
     target_area_ha: float = 12.0,
 ) -> dict[str, Any]:
     """
-    Run bi-temporal agricultural field-boundary delineation (FTW architecture +
-    Microsoft Planetary Computer STAC Sentinel-2 L2A discovery).
+    Run agricultural field-boundary delineation upgraded to Fields of the World (FTW)
+    2nd Edition (2017–2025, 2.5 m BoundaryVote via Source Cooperative) with automatic
+    fallback to 10 m bi-temporal Sentinel-2 L2A watershed segmentation for dense
+    tree-canopy / shade-grown agroforestry plots.
+
     Returns both the snapped target parcel polygon AND the surrounding connected
-    vector parcel network (`ftw_geojson`).
+    vector parcel network (`ftw_geojson`) with 2020 vs. 2025 EUDR baseline metadata.
     """
     seed_lng, seed_lat, half_m, prior_poly = _extract_seed_and_extent(
         lat=lat, lng=lng, geometry=geometry, target_area_ha=target_area_ha
     )
 
-    stac_task = asyncio.create_task(search_planetary_computer_bitemporal(seed_lng, seed_lat))
-    patch_task = asyncio.to_thread(_fetch_bitemporal_s2_patch_sync, seed_lng, seed_lat, half_m, 112)
-
-    stac_meta, (tensor_8ch, bbox) = await asyncio.gather(stac_task, patch_task)
-
-    parcel_geojson, confidence = await asyncio.to_thread(
-        _segment_ftw_parcel,
-        tensor_8ch,
-        bbox,
-        seed_lng,
-        seed_lat,
-        prior_poly,
-        target_area_ha,
+    deg_lat = half_m / 111_320.0
+    deg_lng = half_m / max(20_000.0, 111_320.0 * math.cos(math.radians(seed_lat)))
+    query_bbox = (
+        seed_lng - deg_lng,
+        seed_lat - deg_lat,
+        seed_lng + deg_lng,
+        seed_lat + deg_lat,
     )
 
-    ftw_geojson = None
-    if tensor_8ch is not None:
-        ftw_geojson = await asyncio.to_thread(
-            _build_parcel_network_from_tensor,
+    # Tier 1: Live Fields of the World — 2nd Edition (2.5m BoundaryVote · 2025 + 2020 cutoff)
+    v2_hit: Optional[dict[str, Any]] = None
+    try:
+        v2_hit = await asyncio.to_thread(
+            find_ftw_v2_seed_parcel_sync,
+            seed_lng,
+            seed_lat,
+            query_bbox,
+            prior_poly,
+        )
+    except Exception as v2_exc:
+        logger.warning("FTW 2nd Edition seed snap skipped: %s", v2_exc)
+
+    if v2_hit is not None:
+        parcel_geojson = v2_hit["geometry"]
+        ftw_geojson = v2_hit["ftw_geojson"]
+        confidence = v2_hit["confidence"]
+        ftw_edition = "FTW 2nd Edition (2.5m BoundaryVote · 2017–2025)"
+        ftw_temporal_summary = v2_hit.get("ftw_temporal_summary") or {}
+        stac_meta = {
+            "source": "Fields of the World — 2nd Edition (Source Cooperative, CC-BY-4.0)",
+            "catalog_url": FTW_V2_CATALOG_URL,
+            "window_a_date": "2020-12-31 (EUDR Baseline · FTW 2e 2020)",
+            "window_b_date": "2025-12-31 (Current · FTW 2e 2025)",
+            "resolution": "2.5m (ESA Quarterly Cloudless Sentinel-2 · BoundaryVote)",
+            "ftw_parcel_id": v2_hit.get("ftw_parcel_id"),
+            "ftw_score": v2_hit.get("ftw_score"),
+            "exists_in_2020": v2_hit.get("exists_in_2020"),
+            "overlap_2020_pct": v2_hit.get("overlap_2020_pct"),
+        }
+    else:
+        # Tier 2: Automatic 10m bi-temporal Sentinel-2 fallback for shaded tree crops & forests
+        stac_task = asyncio.create_task(search_planetary_computer_bitemporal(seed_lng, seed_lat))
+        patch_task = asyncio.to_thread(_fetch_bitemporal_s2_patch_sync, seed_lng, seed_lat, half_m, 112)
+
+        stac_meta, (tensor_8ch, bbox) = await asyncio.gather(stac_task, patch_task)
+
+        parcel_geojson, confidence = await asyncio.to_thread(
+            _segment_ftw_parcel,
             tensor_8ch,
             bbox,
-            parcel_geojson,
+            seed_lng,
+            seed_lat,
+            prior_poly,
+            target_area_ha,
         )
-        # Snap target farm outline flush onto the exact FTW planar sub-parcel boundaries
-        if ftw_geojson and ftw_geojson.get("features"):
-            try:
-                from shapely.ops import unary_union
-                target_shp = make_valid(shape(parcel_geojson))
-                seed_pt = ShpPoint(seed_lng, seed_lat)
-                matched_polys = []
-                for feat in ftw_geojson["features"]:
-                    f_shp = make_valid(shape(feat["geometry"]))
-                    if f_shp.is_empty or f_shp.area <= 0:
-                        continue
-                    overlap_ratio = f_shp.intersection(target_shp).area / f_shp.area
-                    if f_shp.contains(seed_pt) or overlap_ratio >= 0.42:
-                        matched_polys.append(f_shp)
-                if matched_polys:
-                    merged = make_valid(unary_union(matched_polys))
-                    if merged.geom_type == "MultiPolygon":
-                        merged = max(
-                            merged.geoms,
-                            key=lambda g: (1000.0 if g.contains(seed_pt) else 0.0) + g.area,
-                        )
-                    if merged.geom_type == "Polygon" and not merged.is_empty:
-                        m_ring = [[round(float(x), 6), round(float(y), 6)] for x, y in merged.exterior.coords]
-                        if m_ring[0] != m_ring[-1]:
-                            m_ring.append(m_ring[0])
-                        parcel_geojson = {"type": "Polygon", "coordinates": [m_ring]}
-            except Exception as snap_exc:
-                logger.debug("FTW topology flush snap skipped: %s", snap_exc)
+
+        ftw_geojson = None
+        if tensor_8ch is not None:
+            ftw_geojson = await asyncio.to_thread(
+                _build_parcel_network_from_tensor,
+                tensor_8ch,
+                bbox,
+                parcel_geojson,
+            )
+            # Snap target farm outline flush onto the exact FTW planar sub-parcel boundaries
+            if ftw_geojson and ftw_geojson.get("features"):
+                try:
+                    from shapely.ops import unary_union
+                    target_shp = make_valid(shape(parcel_geojson))
+                    seed_pt = ShpPoint(seed_lng, seed_lat)
+                    matched_polys = []
+                    for feat in ftw_geojson["features"]:
+                        f_shp = make_valid(shape(feat["geometry"]))
+                        if f_shp.is_empty or f_shp.area <= 0:
+                            continue
+                        overlap_ratio = f_shp.intersection(target_shp).area / f_shp.area
+                        if f_shp.contains(seed_pt) or overlap_ratio >= 0.42:
+                            matched_polys.append(f_shp)
+                    if matched_polys:
+                        merged = make_valid(unary_union(matched_polys))
+                        if merged.geom_type == "MultiPolygon":
+                            merged = max(
+                                merged.geoms,
+                                key=lambda g: (1000.0 if g.contains(seed_pt) else 0.0) + g.area,
+                            )
+                        if merged.geom_type == "Polygon" and not merged.is_empty:
+                            m_ring = [[round(float(x), 6), round(float(y), 6)] for x, y in merged.exterior.coords]
+                            if m_ring[0] != m_ring[-1]:
+                                m_ring.append(m_ring[0])
+                            parcel_geojson = {"type": "Polygon", "coordinates": [m_ring]}
+                except Exception as snap_exc:
+                    logger.debug("FTW topology flush snap skipped: %s", snap_exc)
+
+        ftw_edition = "Sentinel-2 10m Fallback (FTW 2e Canopy Gap)"
+        ftw_temporal_summary = {
+            "edition": ftw_edition,
+            "used_ftw_v2": False,
+        }
 
     geod = compute_geodesic_metrics(parcel_geojson)
     c_code, c_name, _ = resolve_jurisdiction_from_coordinates(seed_lng, seed_lat)
@@ -824,5 +919,14 @@ async def delineate_field_boundary(
         "country_code": c_code,
         "country_name": c_name,
         "mode": "polygon_refinement" if prior_poly is not None else "pin_to_polygon",
+        "ftw_edition": ftw_edition,
+        "used_ftw_v2": v2_hit is not None,
+        "ftw_parcel_id": v2_hit.get("ftw_parcel_id") if v2_hit else None,
+        "ftw_score": v2_hit.get("ftw_score") if v2_hit else None,
+        "exists_in_2020": v2_hit.get("exists_in_2020") if v2_hit else None,
+        "overlap_2020_pct": v2_hit.get("overlap_2020_pct") if v2_hit else None,
+        "ftw_temporal_summary": ftw_temporal_summary,
+        "window_a_date": stac_meta.get("window_a_date") if isinstance(stac_meta, dict) else None,
+        "window_b_date": stac_meta.get("window_b_date") if isinstance(stac_meta, dict) else None,
         "bitemporal_stac": stac_meta,
     }

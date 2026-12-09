@@ -78,8 +78,9 @@ const CLASS_LEGENDS: Record<string, Array<{ label: string; color: string }>> = {
     { label: "Other Natural Disturbances",   color: "#3a209a" },
   ],
   ftw_boundaries: [
-    { label: "Cultivated Field Boundary (Vector)", color: "#00F5D4" },
-    { label: "Agroforestry / Tree-Crop Parcel (Vector)", color: "#38BDF8" },
+    { label: "Pre-2020 Established Field (FTW 2e · 2020 & 2025)", color: "#00F5D4" },
+    { label: "Post-2020 New Field Expansion (FTW 2e · 2025)", color: "#F59E0B" },
+    { label: "Agroforestry / Tree-Crop Parcel (10m S2)", color: "#38BDF8" },
   ],
   timelapse: [
     { label: "Dec 2020 Statutory Cutoff Baseline (10m S2)", color: "#C58A3A" },
@@ -388,12 +389,12 @@ function getLayerMeta(layer: ActiveLayer): LayerMeta {
 
   if (id.includes("ftw") || id.includes("field-boundaries") || id.includes("ftw_boundaries")) {
     return {
-      title: "Auto-Traced Farm Boundaries",
-      subtitle: "10m field outline around GPS point",
+      title: "FTW 2nd Edition Field Boundaries",
+      subtitle: "2.5m BoundaryVote fields (2020 vs. 2025)",
       category: "statutory",
       categoryLabel: "Baselines",
-      resolution: "Vector",
-      source: "Oxeous FTW",
+      resolution: "2.5m Vector",
+      source: "FTW 2nd Ed.",
       icon: Sparkles,
       iconBg: calmBg,
       iconColor: calmColor,

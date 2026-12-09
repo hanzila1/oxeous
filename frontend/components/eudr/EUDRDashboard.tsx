@@ -170,8 +170,8 @@ export default function EUDRDashboard({ onClose }: { onClose?: () => void }) {
       const [lng, lat] = (geometry as any).coordinates;
       currentLogs[0] = {
         id: "ingest",
-        label: "AI Field Boundary Delineation (10m FTW)",
-        detail: `Auto-tracing physical Sentinel-2 farm polygon for smallholder GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})...`,
+        label: "AI Field Boundary Delineation (FTW 2nd Ed.)",
+        detail: `Querying FTW 2nd Edition 2.5m BoundaryVote (2020–2025) for GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})...`,
         status: "active",
       };
       updateMessage(botMsgId, { agentLogs: [...currentLogs] });
@@ -199,29 +199,47 @@ export default function EUDRDashboard({ onClose }: { onClose?: () => void }) {
 
             // Load connected cadastral parcel vector mesh
             if (ftwData.ftw_geojson && ftwData.ftw_geojson.features?.length) {
+              const usedV2 = Boolean(ftwData.used_ftw_v2);
               addLayer({
                 id: "ftw-field-boundaries",
-                label: "FTW Connected Parcel Mesh (10m S2)",
+                label: usedV2
+                  ? "FTW 2nd Edition · Field Boundaries (2.5m · 2020–2025)"
+                  : "FTW Connected Parcel Mesh (10m S2)",
                 type: "geojson",
                 geojsonData: ftwData.ftw_geojson,
                 visible: true,
                 opacity: 0.95,
                 legend: {
-                  title: "FTW Connected Parcel Vector Mesh",
-                  classes: [
-                    { label: "Cultivated Field Boundary", color: "#315F50" },
-                    { label: "Agroforestry Parcel", color: "#C58A3A" },
-                  ],
+                  title: usedV2
+                    ? "Fields of the World — 2nd Edition (2.5m BoundaryVote · 2020 vs 2025)"
+                    : "FTW Connected Parcel Vector Mesh",
+                  classes: usedV2
+                    ? [
+                        { label: "Pre-2020 Established Field (2020 & 2025)", color: "#00F5D4" },
+                        { label: "Post-2020 New Field Expansion (2025 Only)", color: "#F59E0B" },
+                        { label: "Cultivated Field Boundary (FTW 2e)", color: "#38BDF8" },
+                      ]
+                    : [
+                        { label: "Cultivated Field Boundary", color: "#00F5D4" },
+                        { label: "Agroforestry Parcel", color: "#38BDF8" },
+                      ],
                 } as unknown as import("@oxeous/shared-types").AnalysisResponse["legend"],
                 analysisType: "land_disturbance",
                 layer_type: "ftw_boundaries",
               });
             }
 
+            const srcLabel = ftwData.used_ftw_v2 ? "FTW 2nd Edition 2.5m" : "10m S2 fallback";
+            const baselineTag =
+              ftwData.exists_in_2020 === true
+                ? " · pre-2020 field"
+                : ftwData.exists_in_2020 === false
+                  ? " · post-2020 new field"
+                  : "";
             currentLogs[0] = {
               id: "ingest",
               label: "Plot Geometry & RFC 7946 Topology",
-              detail: `Delineated 10m field polygon (${(effectiveAreaHa ?? 2.0).toFixed(1)} ha, ${ftwData.vertex_count} vertices, ${Math.round(ftwData.confidence * 100)}% conf)`,
+              detail: `Delineated via ${srcLabel} (${(effectiveAreaHa ?? 2.0).toFixed(1)} ha, ${ftwData.vertex_count} vertices, ${Math.round(ftwData.confidence * 100)}% conf${baselineTag})`,
               status: "done",
             };
             updateMessage(botMsgId, { agentLogs: [...currentLogs] });

@@ -195,19 +195,30 @@ export default function BatchPlotQueue({ onSelectPlot, onAuditFinished }: Props)
         });
 
         if (data.ftw_geojson && data.ftw_geojson.features?.length) {
+          const usedV2 = Boolean(data.used_ftw_v2);
           addLayer({
             id: `ftw-field-mesh-${index}`,
-            label: `FTW Cadastral Mesh (#${index + 1})`,
+            label: usedV2
+              ? `FTW 2nd Edition Mesh (#${index + 1} · 2.5m)`
+              : `FTW Cadastral Mesh (#${index + 1})`,
             type: "geojson",
             geojsonData: data.ftw_geojson,
             visible: true,
             opacity: 0.95,
             legend: {
-              title: "FTW Connected Parcel Vector Mesh",
-              classes: [
-                { label: "Cultivated Field Boundary", color: "#315F50" },
-                { label: "Agroforestry Parcel", color: "#C58A3A" },
-              ],
+              title: usedV2
+                ? "Fields of the World — 2nd Edition (2.5m BoundaryVote · 2020 vs 2025)"
+                : "FTW Connected Parcel Vector Mesh",
+              classes: usedV2
+                ? [
+                    { label: "Pre-2020 Established Field (2020 & 2025)", color: "#00F5D4" },
+                    { label: "Post-2020 New Field Expansion (2025 Only)", color: "#F59E0B" },
+                    { label: "Cultivated Field Boundary (FTW 2e)", color: "#38BDF8" },
+                  ]
+                : [
+                    { label: "Cultivated Field Boundary", color: "#00F5D4" },
+                    { label: "Agroforestry Parcel", color: "#38BDF8" },
+                  ],
             } as unknown as import("@oxeous/shared-types").AnalysisResponse["legend"],
             analysisType: "land_disturbance",
             layer_type: "ftw_boundaries",
@@ -410,8 +421,8 @@ export default function BatchPlotQueue({ onSelectPlot, onAuditFinished }: Props)
         const [lng, lat] = plot.pointCoords;
         currentLogs[0] = {
           id: "ingest",
-          label: "AI Field Boundary Delineation (10m FTW)",
-          detail: `Auto-tracing physical Sentinel-2 farm polygon for smallholder GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})...`,
+          label: "AI Field Boundary Delineation (FTW 2nd Ed.)",
+          detail: `Querying FTW 2nd Edition 2.5m BoundaryVote (2020–2025) for GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})...`,
           status: "active",
         };
         updateMessage(botMsgId, { agentLogs: [...currentLogs] });
@@ -445,10 +456,11 @@ export default function BatchPlotQueue({ onSelectPlot, onAuditFinished }: Props)
                 (window as Window & { oxeousFlyTo?: (b: typeof bbox) => void }).oxeousFlyTo?.(bbox);
               }
 
+              const srcLabel = ftwData.used_ftw_v2 ? "FTW 2nd Edition 2.5m" : "10m S2 fallback";
               currentLogs[0] = {
                 id: "ingest",
                 label: "Plot Geometry & RFC 7946 Topology",
-                detail: `Delineated 10m agricultural field (${(effectiveAreaHa ?? 2.0).toFixed(1)} ha, ${ftwData.vertex_count} vertices, ${Math.round(ftwData.confidence * 100)}% conf)`,
+                detail: `Delineated via ${srcLabel} (${(effectiveAreaHa ?? 2.0).toFixed(1)} ha, ${ftwData.vertex_count} vertices, ${Math.round(ftwData.confidence * 100)}% conf)`,
                 status: "done",
               };
               updateMessage(botMsgId, { agentLogs: [...currentLogs] });
@@ -894,7 +906,7 @@ export default function BatchPlotQueue({ onSelectPlot, onAuditFinished }: Props)
                   ) : plot.isDelineated ? (
                     <span className="inline-flex items-center gap-0.5 text-[#315F50] font-semibold">
                       <Sparkles className="w-2.5 h-2.5" />
-                      <span>10m FTW Field Polygon</span>
+                      <span>FTW 2e Field Polygon</span>
                     </span>
                   ) : (
                     <span>Polygon</span>
@@ -921,7 +933,7 @@ export default function BatchPlotQueue({ onSelectPlot, onAuditFinished }: Props)
                       ) : (
                         <>
                           <Sparkles className="w-2.5 h-2.5" />
-                          <span>Auto-Delineate (10m FTW)</span>
+                          <span>Auto-Delineate (FTW 2e)</span>
                         </>
                       )}
                     </button>
