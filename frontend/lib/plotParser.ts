@@ -364,6 +364,149 @@ export function parseKmlContent(text: string, filename: string): ParsedPlot[] {
   return plots;
 }
 
+export interface UniversalParseResult {
+  plots: ParsedPlot[];
+  repairs: string[];
+}
+
+function hasProjectedOrInvalidWgs84(geom: any): boolean {
+  if (!geom || !geom.coordinates) return false;
+  let foundProjected = false;
+  const walk = (c: any) => {
+    if (foundProjected || !Array.isArray(c) || c.length === 0) return;
+    if (typeof c[0] === "number" && typeof c[1] === "number") {
+      if (Math.abs(c[0]) > 180.5 || Math.abs(c[1]) > 90.5) {
+        foundProjected = true;
+      }
+      return;
+    }
+    for (const child of c) walk(child);
+  };
+  walk(geom.coordinates);
+  return foundProjected;
+}
+
+async function parseViaBackendSanitizer(
+  files: File[],
+  apiBase: string
+): Promise<UniversalParseResult> {
+  const formData = new FormData();
+  for (const f of files) {
+    formData.append("files", f, f.name);
+  }
+  const res = await fetch(`${apiBase}/eudr/parse-upload`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || "Failed to parse uploaded GIS file.");
+  }
+  const data = await res.json();
+  return {
+    plots: (data.plots || []) as ParsedPlot[],
+    repairs: Array.isArray(data.repairs) ? data.repairs : [],
+  };
+}
+
+/**
+ * Universal GIS ingestion supporting ESRI Shapefiles (.zip or multi-file .shp+.dbf+.shx+.prj),
+ * GeoPackage (.gpkg), GeoJSON (including projected CRS), KML/KMZ (<MultiGeometry>), GPX, and CSV.
+ * Routes Shapefiles, GeoPackages, GPX, multi-file drops, and projected GeoJSON through
+ * the backend pyproj + Shapely RFC 7946 sanitizer automatically.
+ */
+export async function parseUniversalUpload(
+  files: File[],
+  apiBase: string
+): Promise<UniversalParseResult> {
+  if (!files || files.length === 0) {
+    throw new Error("No file selected.");
+  }
+
+  // Multi-file drop (e.g., .shp + .dbf + .shx + .prj dropped together) -> backend parser
+  if (files.length > 1) {
+    const hasShpSidecar = files.some((f) =>
+      /\.(shp|dbf|shx|prj|cpg|gpkg|gpx)$/i.test(f.name)
+    );
+    if (hasShpSidecar) {
+      return parseViaBackendSanitizer(files, apiBase);
+    }
+    // Multiple standalone files -> parse each and combine
+    const allPlots: ParsedPlot[] = [];
+    const allRepairs = new Set<string>();
+    for (const f of files) {
+      const r = await parseUniversalUpload([f], apiBase);
+      allPlots.push(...r.plots);
+      r.repairs.forEach((rep) => allRepairs.add(rep));
+    }
+    return { plots: allPlots, repairs: Array.from(allRepairs) };
+  }
+
+  const file = files[0];
+  const ext = file.name.split(".").pop()?.toLowerCase() || "";
+
+  // Direct backend-native GIS formats
+  if (["shp", "gpkg", "gpx"].includes(ext)) {
+    return parseViaBackendSanitizer([file], apiBase);
+  }
+
+  // Zip / KMZ: inspect archive; route to backend if it contains Shapefiles, GeoPackage, GPX, or KML MultiGeometry
+  if (ext === "zip" || ext === "kmz") {
+    try {
+      const zip = await JSZip.loadAsync(file);
+      const names = Object.keys(zip.files).filter(
+        (p) => !p.startsWith("__MACOSX/") && !zip.files[p].dir
+      );
+      const needsBackend = names.some((p) =>
+        /\.(shp|dbf|prj|gpkg|gpx)$/i.test(p)
+      );
+      if (needsBackend) {
+        return parseViaBackendSanitizer([file], apiBase);
+      }
+    } catch {
+      return parseViaBackendSanitizer([file], apiBase);
+    }
+    try {
+      const localPlots = await parseBatchFile(file);
+      if (localPlots.some((p) => hasProjectedOrInvalidWgs84(p.geometry))) {
+        return parseViaBackendSanitizer([file], apiBase);
+      }
+      return { plots: localPlots, repairs: [] };
+    } catch {
+      return parseViaBackendSanitizer([file], apiBase);
+    }
+  }
+
+  // GeoJSON: detect legacy CRS block or projected coordinates (e.g., UTM / ETRS89 / Web Mercator)
+  if (ext === "geojson" || ext === "json") {
+    const text = await file.text();
+    const json = JSON.parse(text);
+    const localPlots = parseGeoJSONContent(json, file.name);
+    const hasCrsBlock = Boolean(json && typeof json === "object" && "crs" in json);
+    if (
+      hasCrsBlock ||
+      localPlots.length === 0 ||
+      localPlots.some((p) => hasProjectedOrInvalidWgs84(p.geometry))
+    ) {
+      return parseViaBackendSanitizer([file], apiBase);
+    }
+    return { plots: localPlots, repairs: [] };
+  }
+
+  // KML: preserve <MultiGeometry> via backend sanitizer
+  if (ext === "kml") {
+    const text = await file.text();
+    if (text.includes("MultiGeometry")) {
+      return parseViaBackendSanitizer([file], apiBase);
+    }
+    return { plots: parseKmlContent(text, file.name), repairs: [] };
+  }
+
+  // CSV / TSV / TXT fallback
+  const plots = await parseBatchFile(file);
+  return { plots, repairs: [] };
+}
+
 /**
  * Universal multi-format parser supporting .geojson, .json, .csv, .tsv, .kml, and .zip
  */

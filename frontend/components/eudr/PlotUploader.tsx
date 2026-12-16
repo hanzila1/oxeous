@@ -26,7 +26,7 @@ import { useStore } from "@/lib/store";
 import type { EUDRCommodity } from "@oxeous/shared-types";
 import { extractBboxFromGeometry } from "@/lib/maplibre";
 import {
-  parseBatchFile,
+  parseUniversalUpload,
   type BatchPlotItem,
   createGeodesicCirclePolygon,
 } from "@/lib/plotParser";
@@ -143,6 +143,7 @@ export default function PlotUploader({ onPlotReady, disabled }: Props) {
   const [gpsInput, setGpsInput] = useState<string>("");
   const [snapping, setSnapping] = useState<boolean>(false);
   const [snapMeta, setSnapMeta] = useState<FTWSnapMeta | null>(null);
+  const [repairReceipt, setRepairReceipt] = useState<string[]>([]);
   const [isProcessingFile, setIsProcessingFile] = useState<boolean>(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -175,17 +176,20 @@ export default function PlotUploader({ onPlotReady, disabled }: Props) {
     }
   }, [pendingPinCoords, setPendingPinCoords, setGeometry, setBatchPlots, commodity]);
 
-  async function handleFile(file: File) {
+  async function handleFiles(fileList: File[]) {
+    if (!fileList || fileList.length === 0) return;
     setParseError(null);
     setSnapMeta(null);
+    setRepairReceipt([]);
     setIsProcessingFile(true);
 
     try {
-      const parsedPlots = await parseBatchFile(file);
+      const { plots: parsedPlots, repairs } = await parseUniversalUpload(fileList, API_BASE);
       if (!parsedPlots || parsedPlots.length === 0) {
         throw new Error("No valid plots or coordinates found in file.");
       }
 
+      setRepairReceipt(repairs);
       const batchItems: BatchPlotItem[] = parsedPlots.map((p) => ({
         ...p,
         status: "pending",
@@ -195,7 +199,11 @@ export default function PlotUploader({ onPlotReady, disabled }: Props) {
       setActiveBatchPlotIndex(0);
 
       const first = batchItems[0];
-      setFilename(`${file.name} (${batchItems.length} plots)`);
+      const primaryName =
+        fileList.length > 1
+          ? fileList.find((f) => /\.shp$/i.test(f.name))?.name || `${fileList.length} GIS files`
+          : fileList[0].name;
+      setFilename(`${primaryName} (${batchItems.length} ${batchItems.length === 1 ? "plot" : "plots"})`);
       setCommodity(first.commodity);
       setDetectedCountryCode(first.countryCode);
       setDetectedCountryName(first.countryName);
@@ -401,8 +409,8 @@ export default function PlotUploader({ onPlotReady, disabled }: Props) {
   function handleDrop(e: React.DragEvent) {
     e.preventDefault();
     setDragging(false);
-    const file = e.dataTransfer.files[0];
-    if (file) handleFile(file);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length > 0) handleFiles(files);
   }
 
   function handleSubmit() {
@@ -467,10 +475,13 @@ export default function PlotUploader({ onPlotReady, disabled }: Props) {
         <input
           ref={fileRef}
           type="file"
-          accept=".geojson,.json,.csv,.tsv,.txt,.kml,.kmz,.zip"
+          multiple
+          accept=".geojson,.json,.shp,.dbf,.shx,.prj,.cpg,.gpkg,.kml,.kmz,.gpx,.csv,.tsv,.txt,.zip"
           className="hidden"
           onChange={(e) => {
-            if (e.target.files?.[0]) handleFile(e.target.files[0]);
+            const files = Array.from(e.target.files || []);
+            if (files.length > 0) handleFiles(files);
+            e.target.value = "";
           }}
         />
 
@@ -573,15 +584,26 @@ export default function PlotUploader({ onPlotReady, disabled }: Props) {
                 Drag and drop files here, or <span className="text-[#315F50] font-semibold underline underline-offset-2">browse device</span>
               </p>
             </div>
-            <div className="flex items-center justify-center gap-1.5 pt-1 text-[9.5px] font-mono text-[#5B6773]">
+            <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1 text-[9.5px] font-mono text-[#5B6773]">
               <span className="px-1.5 py-0.5 rounded bg-white border border-[#C8CFD5] shadow-2xs">.geojson</span>
+              <span className="px-1.5 py-0.5 rounded bg-white border border-[#C8CFD5] shadow-2xs">.shp / .zip</span>
+              <span className="px-1.5 py-0.5 rounded bg-white border border-[#C8CFD5] shadow-2xs">.gpkg</span>
+              <span className="px-1.5 py-0.5 rounded bg-white border border-[#C8CFD5] shadow-2xs">.kml/.kmz</span>
+              <span className="px-1.5 py-0.5 rounded bg-white border border-[#C8CFD5] shadow-2xs">.gpx</span>
               <span className="px-1.5 py-0.5 rounded bg-white border border-[#C8CFD5] shadow-2xs">.csv</span>
-              <span className="px-1.5 py-0.5 rounded bg-white border border-[#C8CFD5] shadow-2xs">.kml</span>
-              <span className="px-1.5 py-0.5 rounded bg-white border border-[#C8CFD5] shadow-2xs">.zip</span>
             </div>
           </div>
         )}
       </div>
+
+      {repairReceipt.length > 0 && (
+        <div className="rounded-lg border border-[rgba(49,95,80,0.28)] bg-[rgba(49,95,80,0.05)] px-2.5 py-1.5 text-[10px] font-mono text-[#315F50] space-y-0.5">
+          <p className="font-semibold">TRACES NT Geometry Sanitizer Applied:</p>
+          {repairReceipt.map((r, i) => (
+            <p key={i} className="text-[#343B42]">• {r}</p>
+          ))}
+        </div>
+      )}
 
       {/* GPS Pin Snap Bar (Art. 9(1)(d) Smallholder Single GPS) */}
       <div className="p-2.5 rounded-xl border border-[rgba(49,95,80,0.25)] bg-[rgba(49,95,80,0.04)] space-y-2">

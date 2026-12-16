@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 
 from ...eudr.models import (
@@ -1050,7 +1050,7 @@ async def get_plot_carveout_geojson(plot_id: str) -> dict[str, Any]:
 
 @router.get("/plots/{plot_id}/traces-nt-xml")
 async def get_plot_traces_nt_xml(plot_id: str) -> Response:
-    """Export the official European Commission TRACES NT XML customs declaration payload with SHA-256 provenance hash."""
+    """Export an EUDR Annex II aligned verification XML payload with SHA-256 provenance hash."""
     entry = _load_plot_record(plot_id)
 
     if not entry:
@@ -1065,44 +1065,102 @@ async def get_plot_traces_nt_xml(plot_id: str) -> Response:
     total_ha = float(defo.get("total_parcel_ha", p.get("area_ha", 0.0)) or 0.0)
     compliant_ha = float(defo.get("compliant_ha", p.get("area_ha", 0.0)) or 0.0)
     loss_ha = float(defo.get("statutory_deforestation_ha", 0.0) or 0.0)
-    verdict = consensus.get("consensus_verdict", "COMPLIANT")
+
+    def _clean_enum_str(val: Any, default: str) -> str:
+        if val is None:
+            return default
+        if hasattr(val, "value"):
+            return str(val.value)
+        s = str(val).strip()
+        if "." in s:
+            s = s.split(".")[-1]
+        return s or default
+
+    raw_commodity = _clean_enum_str(p.get("commodity"), "agricultural_commodity").lower()
+    overall_risk = _clean_enum_str(assessment.get("overall_risk"), "compliant").lower()
+    raw_verdict = _clean_enum_str(consensus.get("consensus_verdict"), overall_risk).lower()
     stat_art = defo.get("statutory_determination", "Article 3(a)")
     timestamp = datetime.utcnow().isoformat() + "Z"
 
+    is_compliant = overall_risk == "compliant" and loss_ha <= 0.0
+    if is_compliant:
+        clearance_code = "READY-FOR-OPERATOR-TRACES-NT-FILING"
+    elif loss_ha > 0.0 and compliant_ha > 0.0:
+        clearance_code = "HOLD-CARVEOUT-SEGREGATION-REQUIRED-ART11"
+    else:
+        clearance_code = "HOLD-NON-COMPLIANT-ART3A"
+
     xml_content = f"""<?xml version="1.0" encoding="UTF-8"?>
-<TRACES_NT_DDS xmlns="urn:eu:europa:ec:sante:traces:eudr:v2" schemaVersion="2.1.0">
+<OxeousEUDRVerificationDossier xmlns="urn:oxeous:eudr:verification:v2" schemaVersion="2.1.0">
   <Header>
-    <DeclarationId>EUDR-{plot_id.upper()}</DeclarationId>
-    <SubmissionTimestamp>{timestamp}</SubmissionTimestamp>
-    <RegulationReference>Regulation (EU) 2023/1115</RegulationReference>
-    <CustomsClearingCode>BOX44-EUDR-VERIFIED</CustomsClearingCode>
+    <VerificationId>EUDR-{plot_id.upper()}</VerificationId>
+    <GeneratedTimestampUTC>{timestamp}</GeneratedTimestampUTC>
+    <RegulationReference>Regulation (EU) 2023/1115 (as amended by Regulation (EU) 2025/2650)</RegulationReference>
+    <CustomsClearanceReadiness>{clearance_code}</CustomsClearanceReadiness>
+    <TracesNTIntegrationNote>Technical geospatial evidence package. Operator ERP/TRACES NT connector appends EU Operator EORI, HS/CN code, net mass (kg), and Annex II legal declaration prior to live TRACES NT submission.</TracesNTIntegrationNote>
   </Header>
-  <Operator>
-    <Name>{p.get("supplier_name") or "Authorized EU Operator"}</Name>
-    <CountryOfProduction>{p.get("country_code", "XX")}</CountryOfProduction>
-    <Commodity>{str(p.get("commodity", "AGRICULTURAL_COMMODITY")).upper()}</Commodity>
-  </Operator>
-  <PlotIdentification>
+  <EUOperator>
+    <OperatorName>PENDING_EU_OPERATOR_IDENTITY</OperatorName>
+    <EORINumber>PENDING_OPERATOR_EORI</EORINumber>
+    <ActivityType>IMPORT</ActivityType>
+  </EUOperator>
+  <SupplierProductionPlot>
     <PlotId>{plot_id}</PlotId>
+    <PlotReferenceName>{p.get("supplier_name") or plot_id}</PlotReferenceName>
+    <CountryOfProductionISO2>{p.get("country_code", "XX")}</CountryOfProductionISO2>
+    <Commodity>{raw_commodity}</Commodity>
     <CoordinateReferenceSystem>EPSG:4326</CoordinateReferenceSystem>
     <TotalAreaHectares>{total_ha:.2f}</TotalAreaHectares>
     <CompliantExportAreaHectares>{compliant_ha:.2f}</CompliantExportAreaHectares>
-    <CarvedOutViolationHectares>{loss_ha:.2f}</CarvedOutViolationHectares>
-    <May2026ProtocolApplied>{'true' if loss_ha > 0 else 'false'}</May2026ProtocolApplied>
-  </PlotIdentification>
-  <MultiAgentVerificationProvenance>
-    <ConsensusVerdict>{verdict}</ConsensusVerdict>
+    <ExcludedDeforestationHectares>{loss_ha:.2f}</ExcludedDeforestationHectares>
+    <CarveOutSegregationEligible>{'true' if (loss_ha > 0 and compliant_ha > 0) else 'false'}</CarveOutSegregationEligible>
+  </SupplierProductionPlot>
+  <MultiSensorVerificationProvenance>
+    <ComplianceVerdict>{raw_verdict}</ComplianceVerdict>
+    <OverallRiskLevel>{overall_risk}</OverallRiskLevel>
     <RiskScore>{assessment.get("risk_score", 0.0):.1f}</RiskScore>
     <StatutoryArticleApplied>{stat_art}</StatutoryArticleApplied>
-    <CryptographicProofHash>{sha_hash}</CryptographicProofHash>
-  </MultiAgentVerificationProvenance>
-</TRACES_NT_DDS>"""
+    <SHA256AuditSeal>{sha_hash}</SHA256AuditSeal>
+    <ArchiveRetentionMandateYears>5</ArchiveRetentionMandateYears>
+  </MultiSensorVerificationProvenance>
+</OxeousEUDRVerificationDossier>"""
 
     return Response(
         content=xml_content,
         media_type="application/xml",
-        headers={"Content-Disposition": f'attachment; filename="TRACES_NT_{plot_id}.xml"'},
+        headers={"Content-Disposition": f'attachment; filename="EUDR_Dossier_{plot_id}.xml"'},
     )
+
+
+@router.post("/parse-upload")
+async def parse_uploaded_gis_endpoint(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """
+    Universal GIS file parser & TRACES NT RFC 7946 geometry sanitizer.
+    Accepts ESRI Shapefiles (.zip or multi-file .shp+.dbf+.shx+.prj), OGC GeoPackage (.gpkg),
+    GeoJSON (.geojson/.json, including projected CRS), KML/KMZ (<MultiGeometry>), and GPX (.gpx).
+    Reprojects all inputs cleanly to 2D WGS84 (EPSG:4326) with 6-decimal precision.
+    """
+    from ...eudr.geometry_sanitizer import parse_uploaded_gis_files
+
+    if not files:
+        raise HTTPException(status_code=400, detail="No files uploaded.")
+
+    file_blobs: list[tuple[str, bytes]] = []
+    total_bytes = 0
+    for uf in files:
+        data = await uf.read()
+        total_bytes += len(data)
+        if total_bytes > 35 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Upload exceeds 35 MB limit.")
+        file_blobs.append((uf.filename or "upload.bin", data))
+
+    try:
+        return await asyncio.to_thread(parse_uploaded_gis_files, file_blobs)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        logger.exception("GIS upload parse failed: %s", exc)
+        raise HTTPException(status_code=400, detail=f"Could not parse uploaded GIS file: {exc}")
 
 
 @router.post("/verify-claim")
