@@ -553,7 +553,11 @@ export default function LayerSidebar({ onClose }: { onClose?: () => void }) {
 
     if (fromBatch) {
       setActiveEudrResult(fromBatch);
-      setLeftPanel("eudr");
+      // Keep Timelapse open if user is currently on Timelapse, otherwise open EUDR panel
+      const curLeft = useStore.getState().leftPanel;
+      if (curLeft !== "timelapse") {
+        setLeftPanel("eudr");
+      }
     }
   };
 

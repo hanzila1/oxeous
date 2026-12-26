@@ -37,12 +37,13 @@ interface Props {
 const DEFAULT_YEARS = [2020, 2021, 2022, 2023, 2024, 2025, 2026];
 const TIMELAPSE_LAYER_ID = "sentinel-timelapse";
 
-let cachedGeomSignature = "";
-let cachedFrames: TimelapseFrame[] = [];
+const cachedFramesBySig = new Map<string, TimelapseFrame[]>();
+let activeTimelapseSig = "";
 
 export default function SentinelTimelapsePlayer({ result }: Props) {
   const {
     activeGeoJSON,
+    activeEudrResult,
     ddsHistory,
     basemapMode,
     setBasemapMode,
@@ -59,12 +60,17 @@ export default function SentinelTimelapsePlayer({ result }: Props) {
     timelapsePlaying: isPlaying,
     setTimelapsePlaying: setIsPlaying,
   } = useStore();
-  const effectiveResult = result ?? ddsHistory[0] ?? null;
+  const effectiveResult = result ?? activeEudrResult ?? ddsHistory[0] ?? null;
 
   const plotGeom = effectiveResult?.plot?.geometry ?? activeGeoJSON ?? null;
-  const geomSig = plotGeom ? `v4:${JSON.stringify(plotGeom).slice(0, 180)}` : "";
+  const plotIdKey = effectiveResult?.dds?.dds_id || effectiveResult?.plot?.plot_id || "";
+  const geomSig = plotGeom ? `v5:${plotIdKey}:${JSON.stringify(plotGeom)}` : "";
 
-  const areaHa = effectiveResult?.plot?.area_ha ?? 100.0;
+  const areaHa = Number(
+    effectiveResult?.risk_assessment?.deforestation?.total_parcel_ha ??
+      effectiveResult?.plot?.area_ha ??
+      100.0
+  );
   const def = effectiveResult?.risk_assessment?.deforestation;
 
   const [loading, setLoading] = useState(false);
@@ -161,8 +167,8 @@ export default function SentinelTimelapsePlayer({ result }: Props) {
 
       if (data && Array.isArray(data.frames) && data.frames.length > 0) {
         setLoadProgress(100);
-        cachedGeomSignature = geomSig;
-        cachedFrames = data.frames;
+        activeTimelapseSig = geomSig;
+        cachedFramesBySig.set(geomSig, data.frames);
         setFrames(data.frames);
         setActiveIndex(0);
         registerDraggableTimelapseLayer();
@@ -184,16 +190,18 @@ export default function SentinelTimelapsePlayer({ result }: Props) {
 
   useEffect(() => {
     if (!geomSig) return;
-    if (geomSig === cachedGeomSignature && cachedFrames.length > 0) {
-      if (frames.length === 0) {
-        setFrames(cachedFrames);
+    const hit = cachedFramesBySig.get(geomSig);
+    if (hit && hit.length > 0) {
+      if (activeTimelapseSig !== geomSig || frames.length === 0) {
+        activeTimelapseSig = geomSig;
+        setFrames(hit);
+        setActiveIndex(0);
         registerDraggableTimelapseLayer();
       }
       return;
     }
-    if (cachedGeomSignature && geomSig !== cachedGeomSignature) {
-      cachedGeomSignature = "";
-      cachedFrames = [];
+    if (activeTimelapseSig !== geomSig) {
+      activeTimelapseSig = geomSig;
       setFrames([]);
       setIsPlaying(false);
       setActiveIndex(0);
