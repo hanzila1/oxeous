@@ -110,11 +110,30 @@ export default function BatchPlotQueue({ onSelectPlot, onAuditFinished }: Props)
         (window as Window & { oxeousFlyTo?: (b: typeof bbox) => void }).oxeousFlyTo?.(bbox);
       }
       if (plot.auditResult) {
+        const st = useStore.getState();
+        st.setActiveEudrResult(plot.auditResult);
         setActiveAnalyticsResult(plot.auditResult);
+        // Bring this plot's layer group to the top of Layers and ensure its PWRI map is visible
+        const targetGroupId =
+          plot.auditResult.dds?.dds_id ||
+          plot.auditResult.request_id ||
+          plot.auditResult.plot?.plot_id;
+        const hasGroup = targetGroupId && st.layers.some((l) => l.groupId === targetGroupId);
+        if (hasGroup && targetGroupId) {
+          const groupItems = st.layers.filter((l) => l.groupId === targetGroupId);
+          const others = st.layers.filter((l) => l.groupId !== targetGroupId);
+          const anyVis = groupItems.some((l) => l.visible);
+          const updatedGroup = anyVis
+            ? groupItems
+            : groupItems.map((l, i) => (i === 0 ? { ...l, visible: true } : l));
+          st.reorderLayers([...updatedGroup, ...others]);
+        } else {
+          addAuditLayers(plot.auditResult, plot.name);
+        }
       }
       onSelectPlot?.(plot, index);
     },
-    [batchPlots, setActiveBatchPlotIndex, setActiveGeoJSON, setActiveAnalyticsResult, onSelectPlot]
+    [batchPlots, setActiveBatchPlotIndex, setActiveGeoJSON, setActiveAnalyticsResult, addAuditLayers, onSelectPlot]
   );
 
   const handleBufferPoint = useCallback(
@@ -827,11 +846,12 @@ export default function BatchPlotQueue({ onSelectPlot, onAuditFinished }: Props)
             return (
               <div
                 key={plot.id || actualIndex}
+                onClick={() => handleSelectPlot(actualIndex)}
                 className={cn(
-                  "p-2.5 rounded-lg border transition-all text-xs bg-white shadow-2xs",
+                  "p-2.5 rounded-lg border transition-all text-xs bg-white shadow-2xs cursor-pointer",
                   isSelected
                     ? "border-[#315F50] bg-[rgba(49,95,80,0.03)] ring-1 ring-[#315F50]/20"
-                    : "border-[#C8CFD5] hover:border-[#8E99A4]"
+                    : "border-[#C8CFD5] hover:border-[#315F50]/60"
                 )}
               >
                 {/* Row Header */}
@@ -921,7 +941,10 @@ export default function BatchPlotQueue({ onSelectPlot, onAuditFinished }: Props)
                       <span>EUDR Field Boundary:</span>
                     </span>
                     <button
-                      onClick={() => handleFtwDelineatePoint(actualIndex)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleFtwDelineatePoint(actualIndex);
+                      }}
                       disabled={delineatingIdx === actualIndex}
                       className="px-2.5 py-1 text-[10px] font-semibold rounded bg-[#315F50] hover:bg-[#274d40] text-white transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
                     >
@@ -944,10 +967,13 @@ export default function BatchPlotQueue({ onSelectPlot, onAuditFinished }: Props)
                 <div className="flex items-center justify-between pt-1 border-t border-[#E3E7EA]">
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={() => handleSelectPlot(actualIndex)}
-                      className="text-[11px] font-medium text-[#747F88] hover:text-[#1D2227] transition-colors cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSelectPlot(actualIndex);
+                      }}
+                      className="text-[11px] font-medium text-[#315F50] hover:underline transition-colors cursor-pointer"
                     >
-                      Locate on Map
+                      {plot.auditResult ? "Inspect Layers & Report" : "Locate on Map"}
                     </button>
                     {plot.auditResult && (
                       <span className="text-[10px] text-[#747F88] font-mono">
@@ -958,7 +984,10 @@ export default function BatchPlotQueue({ onSelectPlot, onAuditFinished }: Props)
 
                   <div className="flex items-center gap-1.5">
                     <button
-                      onClick={() => auditSinglePlot(actualIndex)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        auditSinglePlot(actualIndex);
+                      }}
                       disabled={plot.status === "auditing"}
                       className="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-[#315F50] hover:bg-[#274d40] text-white transition-colors flex items-center gap-1 shadow-2xs cursor-pointer"
                     >

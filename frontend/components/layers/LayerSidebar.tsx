@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   Layers,
   Eye,
@@ -530,6 +530,15 @@ export default function LayerSidebar({ onClose }: { onClose?: () => void }) {
     activeEudrResult?.request_id ||
     activeEudrResult?.plot?.plot_id ||
     null;
+
+  // Auto-expand the newly selected plot group in Layers whenever active plot switches from Batch Queue or EUDR
+  useEffect(() => {
+    if (!activeGroupId) return;
+    setCollapsedGroups((prev) => {
+      if (prev[activeGroupId] === false) return prev;
+      return { ...prev, [activeGroupId]: false };
+    });
+  }, [activeGroupId]);
 
   const activateGroupEudrRecord = (grp: (typeof groupedLayers)[number]) => {
     // Locate the matching calculated EUDR record from ddsHistory or batchPlots
