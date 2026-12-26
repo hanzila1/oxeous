@@ -356,7 +356,10 @@ export const useStore = create<OxeousState>((set) => ({
       const comm = (res.plot?.commodity || "eudr").replace(/_/g, " ");
       const commTitle = comm.charAt(0).toUpperCase() + comm.slice(1);
       const loc = res.plot?.country_name || res.plot?.country_code || "";
-      const groupLabel = fallbackLabel || res.plot?.name || (loc ? `${commTitle} · ${loc}` : `${commTitle} Audit`);
+      const areaVal = Number(res.risk_assessment?.deforestation?.total_parcel_ha || res.plot?.area_ha || 0);
+      const areaSuffix = areaVal > 0 ? ` (${areaVal < 10 ? areaVal.toFixed(1) : Math.round(areaVal)} ha)` : "";
+      const baseLabel = fallbackLabel || res.plot?.name || (loc ? `${commTitle} · ${loc}` : `${commTitle} Audit`);
+      const groupLabel = baseLabel.includes(" ha") ? baseLabel : `${baseLabel}${areaSuffix}`;
       const groupGeometry = res.plot?.geometry ?? undefined;
       const groupBbox = groupGeometry ? extractBboxFromGeometry(groupGeometry) ?? undefined : undefined;
 
@@ -458,7 +461,7 @@ export const useStore = create<OxeousState>((set) => ({
             (item.dds?.dds_id && item.dds.dds_id !== res.dds?.dds_id) ||
             (!item.dds?.dds_id && item.request_id !== res.request_id)
         ),
-      ].slice(0, 15),
+      ].slice(0, 50),
     })),
   reopenAudit: (res) => {
     useStore.getState().addAuditLayers(res);

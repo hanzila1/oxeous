@@ -1221,10 +1221,11 @@ async def run_full_gee_assessment(
         )
 
         # Dimension 3 Statutory Legal Ontologies (5-Class Map Algebra anchored to 10m native projection):
-        # Put 10m consensus_forest_2020_img on the left-hand side so all outputs preserve true 10m pixel boundaries!
-        # Class 1: Exempt Agricultural / Shade-Agroforestry Replanting (EUDR Art. 2(4), 2(5) & Recital 37)
-        replanting_img = consensus_forest_2020_img.Not().And(post_cutoff_img)
-        statutory_candidate_img = consensus_forest_2020_img.And(post_cutoff_img)
+        # Single Source of Truth: compute BOTH area statistics AND rendered PWRI map tiles from the
+        # exact same 10m binary class masks so every Red/Amber/Blue/Grey pixel on the map matches
+        # the Land Breakdown chart and EUDR verdict 1:1 (zero map-vs-stats discrepancy!).
+        replanting_img = consensus_forest_2020_img.Not().And(post_cutoff_10m_vis)
+        statutory_candidate_img = consensus_forest_2020_img.And(post_cutoff_10m_vis)
 
         # Class 2: Exempt Sustainable Silviculture / Durchforstung (EUDR Art. 2(3)/2(7))
         # Selective thinning & rotational harvesting in managed / naturally regenerating forestry stands WITHOUT
@@ -1248,19 +1249,28 @@ async def run_full_gee_assessment(
             is_wood and is_managed_stand and (not is_strict_pa) and (not is_primary_stand) and (not is_conversion_driver)
         )
 
+        # Class 3: Statutory Deforestation Violation (EUDR Art. 3(a))
+        # Native 10m connected-component sieve (computed BEFORE clipping to plot so smallholder
+        # plots < 0.5 ha carved out of a larger forest clearing are NEVER falsely zeroed out!):
+        #   - Standard plots (>= 1.5 ha): >= 16 contiguous 10m pixels (0.16 ha)
+        #   - Smallholder plots (< 1.5 ha): >= 9 contiguous 10m pixels (0.09 ha)
+        est_plot_ha = _bbox_area_ha(bbox)
+        min_conn_px_10m = 9 if est_plot_ha < 1.5 else 16
         if is_lawful_silviculture:
             silviculture_img = statutory_candidate_img
-            statutory_deforest_raw_img = ee.Image(0)
+            statutory_deforest_img = ee.Image(0)
+            mmu_deforest_img = ee.Image(0)
         else:
             silviculture_img = ee.Image(0)
-            statutory_deforest_raw_img = statutory_candidate_img
-
-        # Class 3: Statutory Deforestation Violation (EUDR Art. 3(a))
-        # Applies FAO >= 0.5 ha Minimum Mapping Unit (MMU) Connected-Component Spatial Sieve (Art. 2(4))
-        # while preserving the 10m left-hand projection of statutory_deforest_raw_img!
-        sieve_30m = post_cutoff_img.And(consensus_forest_2020_img).selfMask().connectedPixelCount(6, eightConnected=True).gte(6).unmask(0)
-        mmu_deforest_img = statutory_deforest_raw_img.And(sieve_30m)
-        statutory_deforest_img = mmu_deforest_img
+            sieve_10m = (
+                statutory_candidate_img.selfMask()
+                .reproject(crs=proj_10m)
+                .connectedPixelCount(60, eightConnected=True)
+                .gte(min_conn_px_10m)
+                .unmask(0)
+            )
+            statutory_deforest_img = statutory_candidate_img.And(sieve_10m)
+            mmu_deforest_img = statutory_deforest_img
 
         # Class 4: Non-Agronomic / Bare Land / Roads / River Sandbars / Urban / Water (10m Spectral + WorldCover)
         # Fuses ESA WorldCover v200 (built-up 50, bare 60, snow 70, water 80) with native 10m Sentinel-2
@@ -1306,7 +1316,7 @@ async def run_full_gee_assessment(
             except Exception:
                 non_ag_raw = wc_non_ag
 
-            non_agronomic_img = non_ag_raw.And(consensus_forest_2020_img.Not()).And(post_cutoff_img.Not())
+            non_agronomic_img = non_ag_raw.And(consensus_forest_2020_img.Not()).And(post_cutoff_10m_vis.Not())
             if has_comm_model and comm_prob_img is not None:
                 non_agronomic_img = non_agronomic_img.And(comm_prob_img.lt(0.35))
         except Exception:
@@ -1341,7 +1351,10 @@ async def run_full_gee_assessment(
             pwri_total_ha = round(_bbox_area_ha(bbox), 2)
 
         pwri_mmu_loss_ha = round(float(pwri_stats.get("mmu_loss_ha") or pwri_true_loss_ha), 2)
-        pwri_compliant_ha = round(max(0.0, pwri_total_ha - pwri_true_loss_ha - pwri_non_agronomic_ha), 2)
+        pwri_compliant_ha = round(
+            max(0.0, pwri_total_ha - pwri_true_loss_ha - pwri_replant_ha - pwri_silviculture_ha - pwri_non_agronomic_ha),
+            2,
+        )
         pwri_non_agronomic_pct = round((pwri_non_agronomic_ha / pwri_total_ha) * 100.0, 2) if pwri_total_ha > 0 else 0.0
         pwri_compliance_pct = round((pwri_compliant_ha / pwri_total_ha) * 100.0, 2) if pwri_total_ha > 0 else 100.0
 
@@ -1511,36 +1524,20 @@ async def run_full_gee_assessment(
                 loss_vector_features = []
 
         # Discrete 5-Class Classified Output Raster (PWRI-3D v4 standard · 10m native projection):
+        # Rendered directly from the EXACT same class masks summed into pwri_stats above!
         # 0 = Clean Compliant Land (#2E9E6F, Green)
         # 1 = Exempt Agricultural Replanting Art. 2(5) (#F2A91F, Amber)
         # 2 = Exempt Sustainable Silviculture Art. 2(3)/2(7) (#3B82C4, Blue)
         # 3 = Statutory Deforestation Violation Art. 3(a) (#D93C4A, Red)
         # 4 = Non-Agronomic / Urban / Water / No-Data (#64748B, Slate Grey)
         try:
-            replant_10m_vis = consensus_forest_2020_img.Not().And(post_cutoff_10m_vis)
-            stat_cand_10m_vis = consensus_forest_2020_img.And(post_cutoff_10m_vis)
-            if is_lawful_silviculture:
-                silv_10m_vis = stat_cand_10m_vis
-                stat_def_10m_vis = ee.Image(0)
-            else:
-                silv_10m_vis = ee.Image(0)
-                # Native 10m connected-component sieve (never clip visual edges back to blocky 30m sieve_30m!)
-                sieve_10m_vis = (
-                    stat_cand_10m_vis.selfMask()
-                    .reproject(crs=proj_10m)
-                    .connectedPixelCount(60, eightConnected=True)
-                    .gte(16)
-                    .unmask(0)
-                )
-                stat_def_10m_vis = stat_cand_10m_vis.And(sieve_10m_vis)
-
             base_10m_zero = jrc_forest_img.multiply(0)
             classified_raster = (
                 base_10m_zero
                 .where(non_agronomic_img.gt(0), 4)
-                .where(replant_10m_vis.gt(0), 1)
-                .where(silv_10m_vis.gt(0), 2)
-                .where(stat_def_10m_vis.gt(0), 3)
+                .where(replanting_img.gt(0), 1)
+                .where(silviculture_img.gt(0), 2)
+                .where(statutory_deforest_img.gt(0), 3)
                 .reproject(crs=proj_10m)
             )
             pwri_vis = classified_raster.visualize(

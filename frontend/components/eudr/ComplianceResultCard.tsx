@@ -453,7 +453,7 @@ export default function ComplianceResultCard({ result }: { result: EUDRAnalysisR
             </button>
 
             {/* Save Clean Harvest Callout (Only when partial deforestation exists) */}
-            {def.has_deforestation && (def.spatial_compliance_pct ?? 0) >= 50 && (
+            {def.has_deforestation && (def.statutory_deforestation_ha ?? 0) > 0 && (def.spatial_compliance_pct ?? 0) >= 50 && (
               <div className="p-2.5 rounded-xl bg-[rgba(184,125,45,0.08)] border border-[rgba(184,125,45,0.28)] flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <Scissors className="w-4 h-4 text-[#B87D2D] flex-shrink-0" />

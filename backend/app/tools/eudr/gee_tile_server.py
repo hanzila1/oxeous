@@ -13,6 +13,7 @@ These URLs expire after ~24h (fine for demo/hackathon).
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -699,11 +700,16 @@ def get_pwri_intersection_tiles(
             post_cutoff = post_cutoff_10m
 
         stat_cand_10m = consensus_forest_2020.And(post_cutoff)
+        est_bbox_ha = 100.0
+        if bbox is not None:
+            mid_lat_b = (bbox[1] + bbox[3]) / 2.0
+            est_bbox_ha = abs(bbox[2] - bbox[0]) * 111.32 * max(0.2, math.cos(math.radians(mid_lat_b))) * abs(bbox[3] - bbox[1]) * 111.32 * 100.0
+        min_conn_px_10m = 9 if est_bbox_ha < 1.5 else 16
         sieve_10m = (
             stat_cand_10m.selfMask()
             .reproject(crs=proj_10m)
             .connectedPixelCount(60, eightConnected=True)
-            .gte(16)
+            .gte(min_conn_px_10m)
             .unmask(0)
         )
         statutory_deforest = stat_cand_10m.And(sieve_10m)

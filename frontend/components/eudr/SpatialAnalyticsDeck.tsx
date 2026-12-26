@@ -133,17 +133,37 @@ export default function SpatialAnalyticsDeck({ result, compact = false, onCheckW
   const nonAgOffset = -(cleanDash + replantDash + silvicultureDash);
   const violationOffset = -(cleanDash + replantDash + silvicultureDash + nonAgDash);
 
-  const baselineCover = Number(def.forest_cover_2000_pct ?? 85);
-  const preCutoffLoss = Number(def.pre_cutoff_loss_pct ?? 5);
-  const cutoff2020Cover = Math.max(0, baselineCover * (1 - preCutoffLoss / 100));
-  const post2020Loss = Number(def.forest_loss_pct ?? 0);
-  const current2025Cover = Math.max(0, cutoff2020Cover * (1 - post2020Loss / 100));
+  const baselineCover = Math.max(0, Math.min(100, Number(def.forest_cover_2000_pct ?? 85)));
+  const raw2020 = def.forest_cover_2020_pct;
+  const preCutoffLoss = Number(def.pre_cutoff_loss_pct ?? 0);
+  const cutoff2020Cover = Math.max(
+    0,
+    Math.min(
+      100,
+      raw2020 != null
+        ? Number(raw2020)
+        : Math.max(0, baselineCover - preCutoffLoss)
+    )
+  );
+  // Sync post-2020 trajectory strictly with reconciled post-cutoff canopy changes so
+  // Forest History, Land Breakdown donut, and Map pixels always tell the exact same story.
+  const effectivePost2020LossPct =
+    totalParcelHa > 0
+      ? Math.min(
+          100,
+          ((statutoryDeforestationHa + plantationReplantingHa + silvicultureReplantingHa) /
+            totalParcelHa) *
+            100
+        )
+      : 0;
+  const current2025Cover = Math.max(0, cutoff2020Cover - effectivePost2020LossPct);
 
+  const preDelta = Math.max(0, baselineCover - cutoff2020Cover);
   const timelineData = [
     { year: 2000, label: "2000 Baseline", cover: baselineCover },
-    { year: 2005, label: "2005", cover: baselineCover * 0.98 },
-    { year: 2010, label: "2010", cover: baselineCover * 0.95 },
-    { year: 2015, label: "2015", cover: baselineCover * 0.92 },
+    { year: 2005, label: "2005", cover: Math.max(cutoff2020Cover, baselineCover - preDelta * 0.2) },
+    { year: 2010, label: "2010", cover: Math.max(cutoff2020Cover, baselineCover - preDelta * 0.45) },
+    { year: 2015, label: "2015", cover: Math.max(cutoff2020Cover, baselineCover - preDelta * 0.75) },
     { year: 2020, label: "Dec 2020 Cutoff", cover: cutoff2020Cover, isCutoff: true },
     { year: 2023, label: "2023", cover: (cutoff2020Cover + current2025Cover) / 2 },
     { year: 2026, label: "2026 Current", cover: current2025Cover, isCurrent: true },

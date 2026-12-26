@@ -445,6 +445,11 @@ export default function LayerSidebar({ onClose }: { onClose?: () => void }) {
     setBasemapMode,
     setTimelapsePlaying,
     setActiveGeoJSON,
+    ddsHistory,
+    batchPlots,
+    activeEudrResult,
+    setActiveEudrResult,
+    setLeftPanel,
   } = useStore();
 
   const { effectiveLeftId, effectiveRightId } = resolveCompareLayerIds(
@@ -520,6 +525,38 @@ export default function LayerSidebar({ onClose }: { onClose?: () => void }) {
     return groups;
   }, [filteredLayers]);
 
+  const activeGroupId =
+    activeEudrResult?.dds?.dds_id ||
+    activeEudrResult?.request_id ||
+    activeEudrResult?.plot?.plot_id ||
+    null;
+
+  const activateGroupEudrRecord = (grp: (typeof groupedLayers)[number]) => {
+    // Locate the matching calculated EUDR record from ddsHistory or batchPlots
+    const fromHistory = ddsHistory.find(
+      (item) =>
+        item.dds?.dds_id === grp.groupId ||
+        item.request_id === grp.groupId ||
+        item.plot?.plot_id === grp.groupId
+    );
+    const fromBatch =
+      fromHistory ??
+      batchPlots
+        .map((p) => p.auditResult)
+        .find(
+          (res) =>
+            res &&
+            (res.dds?.dds_id === grp.groupId ||
+              res.request_id === grp.groupId ||
+              res.plot?.plot_id === grp.groupId)
+        );
+
+    if (fromBatch) {
+      setActiveEudrResult(fromBatch);
+      setLeftPanel("eudr");
+    }
+  };
+
   const focusAndToggleGroup = (grp: (typeof groupedLayers)[number], idx: number) => {
     // 1. Fly directly to this audited farm's location & restore its outline
     if (grp.geometry) {
@@ -528,7 +565,9 @@ export default function LayerSidebar({ onClose }: { onClose?: () => void }) {
     if (grp.bbox) {
       (window as Window & { oxeousFlyTo?: (b: [number, number, number, number]) => void }).oxeousFlyTo?.(grp.bbox);
     }
-    // 2. Toggle expand/collapse (default: first/latest group open, older groups collapsed)
+    // 2. Switch the left EUDR panel directly to this plot's own calculated EUDR record
+    activateGroupEudrRecord(grp);
+    // 3. Toggle expand/collapse (default: first/latest group open, older groups collapsed)
     const currentlyCollapsed = collapsedGroups[grp.groupId] ?? idx > 0;
     setCollapsedGroups((prev) => ({ ...prev, [grp.groupId]: !currentlyCollapsed }));
   };
@@ -536,9 +575,12 @@ export default function LayerSidebar({ onClose }: { onClose?: () => void }) {
   const toggleGroupVisibility = (grp: (typeof groupedLayers)[number]) => {
     const anyVisible = grp.items.some((l) => l.visible);
     grp.items.forEach((l) => updateLayer(l.id, { visible: !anyVisible }));
-    if (!anyVisible && grp.bbox) {
+    if (!anyVisible) {
       if (grp.geometry) setActiveGeoJSON(grp.geometry);
-      (window as Window & { oxeousFlyTo?: (b: [number, number, number, number]) => void }).oxeousFlyTo?.(grp.bbox);
+      if (grp.bbox) {
+        (window as Window & { oxeousFlyTo?: (b: [number, number, number, number]) => void }).oxeousFlyTo?.(grp.bbox);
+      }
+      activateGroupEudrRecord(grp);
     }
   };
 
@@ -755,22 +797,42 @@ export default function LayerSidebar({ onClose }: { onClose?: () => void }) {
               ? false
               : (collapsedGroups[grp.groupId] ?? groupIdx > 0);
             const activeInGroup = grp.items.filter((l) => l.visible).length;
+            const isSelectedPlot = activeGroupId === grp.groupId;
 
             return (
               <div
                 key={grp.groupId}
-                className="rounded-xl border border-[#C8CFD5] bg-white/70 overflow-hidden shadow-2xs"
+                className={cn(
+                  "rounded-xl border overflow-hidden shadow-2xs transition-colors",
+                  isSelectedPlot
+                    ? "border-[#315F50] bg-white ring-1 ring-[rgba(49,95,80,0.22)]"
+                    : "border-[#C8CFD5] bg-white/70"
+                )}
               >
-                {/* Clickable Analysis Group Header -> Flies map to location & expands/collapses its layers */}
-                <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#F4F5F6] border-b border-[#E3E7EA]">
+                {/* Clickable Analysis Group Header -> Flies map, switches EUDR panel to this plot & expands/collapses */}
+                <div
+                  className={cn(
+                    "flex items-center justify-between gap-2 px-3 py-2 border-b",
+                    isSelectedPlot
+                      ? "bg-[rgba(49,95,80,0.08)] border-[rgba(49,95,80,0.22)]"
+                      : "bg-[#F4F5F6] border-[#E3E7EA]"
+                  )}
+                >
                   <button
                     type="button"
                     onClick={() => focusAndToggleGroup(grp, groupIdx)}
-                    title="Fly map to this location & expand/collapse its layers"
+                    title="Fly map to this plot & open its calculated EUDR record"
                     className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer group"
                   >
-                    <div className="w-6 h-6 rounded-lg bg-[rgba(49,95,80,0.12)] border border-[rgba(49,95,80,0.25)] flex items-center justify-center flex-shrink-0 group-hover:bg-[#315F50] transition-colors">
-                      <MapPin className="w-3.5 h-3.5 text-[#315F50] group-hover:text-white transition-colors" />
+                    <div
+                      className={cn(
+                        "w-6 h-6 rounded-lg border flex items-center justify-center flex-shrink-0 transition-colors",
+                        isSelectedPlot
+                          ? "bg-[#315F50] border-[#315F50] text-white"
+                          : "bg-[rgba(49,95,80,0.12)] border-[rgba(49,95,80,0.25)] text-[#315F50] group-hover:bg-[#315F50] group-hover:text-white"
+                      )}
+                    >
+                      <MapPin className="w-3.5 h-3.5" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
@@ -784,7 +846,7 @@ export default function LayerSidebar({ onClose }: { onClose?: () => void }) {
                         )}
                       </div>
                       <span className="text-[9.5px] font-mono text-[#747F88]">
-                        {activeInGroup}/{grp.items.length} active · Click to fly & {isCollapsed ? "expand" : "collapse"}
+                        {activeInGroup}/{grp.items.length} active · {isSelectedPlot ? "Viewing EUDR record" : "Click to fly & view EUDR"}
                       </span>
                     </div>
                   </button>

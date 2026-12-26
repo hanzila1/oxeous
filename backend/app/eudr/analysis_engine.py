@@ -358,19 +358,32 @@ async def assess_plot(
     raw_f2000_pct = float(gee_summary.get("forest_cover_2000_pct", 0.0) or 0.0)
     reconciled_f2000_pct = round(max(raw_f2000_pct, forest_cover_2020_pct), 2)
     reconciled_pre_loss_pct = round(max(0.0, reconciled_f2000_pct - forest_cover_2020_pct), 2)
-    # Ensure forest_loss_pct strictly matches forest_loss_ha / tot_parcel_ha
-    forest_loss_pct = round(min(100.0, (forest_loss_ha / max(0.1, tot_parcel_ha)) * 100.0), 2)
 
-    if is_plantation_exemption:
+    # Effective statutory loss detection: match the exact 10m PWRI raster sieve!
+    # Never ignore real deforestation on smallholder plots (< 1.5 ha) just because total area < 0.5 ha,
+    # and never hide a contiguous Red PWRI patch (>= 0.16 ha, or >= 0.09 ha on plots < 1.5 ha)!
+    min_stat_ha = 0.09 if tot_parcel_ha < 1.5 else 0.16
+    has_pwri_red_violation = raw_stat_defor_ha >= min_stat_ha
+    effective_loss_ha = max(forest_loss_ha, raw_stat_defor_ha)
+    forest_loss_pct = round(min(100.0, (effective_loss_ha / max(0.05, tot_parcel_ha)) * 100.0), 2)
+    is_tiny_edge_speckle = (
+        (not has_pwri_red_violation)
+        and effective_loss_ha < min_stat_ha
+        and forest_loss_pct < 5.0
+        and not overlaps_protected
+    )
+
+    if is_plantation_exemption and not has_pwri_red_violation:
         # Case 1: Lawful Plantation Replanting (Art. 2(5)) or Sustainable Wood Silviculture (Art. 2(3)/2(7))
+        has_deforestation = False
         reconciled_stat_defor_ha = 0.0
         reconciled_replant_ha = round(max(raw_replant_ha, forest_loss_ha), 2)
         reconciled_silv_ha = raw_silv_ha
         reconciled_mmu_ha = 0.0
         reconciled_compliant_ha = round(max(0.0, tot_parcel_ha - reconciled_replant_ha - reconciled_silv_ha - raw_non_ag_ha), 2)
         reconciled_compliance_pct = round(max(0.0, 100.0 - non_ag_pct), 2) if non_ag_pct >= 15.0 else 100.0
-    elif forest_loss_ha < 0.5 and not overlaps_protected:
-        # Case 2: Sub-0.5 ha FAO Minimum Mapping Unit (MMU) Micro-Speckle (EUDR Art. 2(4))
+    elif is_tiny_edge_speckle:
+        # Case 2: Negligible Sub-Pixel / Edge Micro-Speckle (< 0.16 ha & < 5% of parcel)
         has_deforestation = False
         reconciled_stat_defor_ha = 0.0
         reconciled_replant_ha = raw_replant_ha
@@ -380,20 +393,30 @@ async def assess_plot(
         reconciled_compliance_pct = round(max(0.0, 100.0 - non_ag_pct), 2) if non_ag_pct >= 15.0 else 100.0
         risk_score = 12.0 if country_risk == EUDRCountryRisk.high else (5.0 if country_risk == EUDRCountryRisk.low else 8.0)
         overall_risk = EUDRRiskLevel.compliant
-    elif has_deforestation or forest_loss_ha >= 0.5:
+    elif has_pwri_red_violation or has_deforestation or forest_loss_ha >= 0.5:
         # Case 3: Confirmed Post-2020 Statutory Deforestation Violation (Art. 3(a))
+        # Matches every Red PWRI pixel on the map 1:1!
         has_deforestation = True
-        if raw_stat_defor_ha < 0.5:
+        is_plantation_exemption = False
+        if has_pwri_red_violation:
+            reconciled_stat_defor_ha = min(tot_parcel_ha, raw_stat_defor_ha)
+            reconciled_replant_ha = raw_replant_ha
+        elif raw_stat_defor_ha < min_stat_ha:
             # Dry forest / savanna woodland (e.g. Gran Chaco) where JRC under-maps canopy but Hansen confirms clearing
-            reconciled_stat_defor_ha = round(forest_loss_ha, 2)
+            reconciled_stat_defor_ha = round(min(tot_parcel_ha, forest_loss_ha), 2)
             reconciled_replant_ha = raw_replant_ha
         else:
             reconciled_stat_defor_ha = min(tot_parcel_ha, raw_stat_defor_ha)
             reconciled_replant_ha = raw_replant_ha
+        forest_loss_ha = max(forest_loss_ha, reconciled_stat_defor_ha)
+        forest_loss_pct = round(min(100.0, (reconciled_stat_defor_ha / max(0.05, tot_parcel_ha)) * 100.0), 2)
         reconciled_silv_ha = raw_silv_ha
         reconciled_mmu_ha = round(max(reconciled_stat_defor_ha, raw_mmu_ha), 2)
         reconciled_compliant_ha = round(max(0.0, tot_parcel_ha - reconciled_stat_defor_ha - reconciled_replant_ha - reconciled_silv_ha - raw_non_ag_ha), 2)
-        reconciled_compliance_pct = round((reconciled_compliant_ha / max(0.1, tot_parcel_ha)) * 100.0, 2)
+        reconciled_compliance_pct = round((reconciled_compliant_ha / max(0.05, tot_parcel_ha)) * 100.0, 2)
+        if overall_risk in (EUDRRiskLevel.compliant, EUDRRiskLevel.low_risk):
+            overall_risk = EUDRRiskLevel.non_compliant
+            risk_score = max(risk_score, min(100.0, round(65.0 + min(25.0, forest_loss_pct * 0.5 + reconciled_stat_defor_ha * 2.0), 1)))
     else:
         # Case 4: Zero post-cutoff loss (check if blocked by Protected Area overlap under Art. 3(b))
         reconciled_stat_defor_ha = 0.0
@@ -735,7 +758,7 @@ def _calculate_risk(
         is_tree_crop_comm
         and primary_forest_prob < 0.30
         and dominant_forest_type != "PrimaryForest"
-        and pwri_statutory_deforestation_ha < 0.5
+        and pwri_statutory_deforestation_ha < 0.16
         and (
             dominant_forest_type in ("TreeCropsAndAgroforestry", "PlantedForest", "PlantationForest")
             or pwri_replanting_ha >= max(0.3, forest_loss_ha * 0.65)
