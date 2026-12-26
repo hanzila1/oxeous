@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { extractBboxFromGeometry } from "@/lib/maplibre";
@@ -239,6 +240,30 @@ export default function SentinelTimelapsePlayer({ result }: Props) {
   const yearCanopyPct = getYearCanopyPct(currentFrame.year);
   const isLossYear = lossYears.includes(currentFrame.year);
 
+  const handleClearTimelapse = useCallback(() => {
+    if (geomSig) {
+      cachedFramesBySig.delete(geomSig);
+    }
+    setIsPlaying(false);
+    setFrames([]);
+    setActiveIndex(0);
+    setErrorMsg(null);
+    removeLayer(TIMELAPSE_LAYER_ID);
+  }, [geomSig, setIsPlaying, setFrames, setActiveIndex, removeLayer]);
+
+  const handleRecreateTimelapse = useCallback(() => {
+    if (loading) return;
+    if (geomSig) {
+      cachedFramesBySig.delete(geomSig);
+    }
+    setIsPlaying(false);
+    setFrames([]);
+    setActiveIndex(0);
+    removeLayer(TIMELAPSE_LAYER_ID);
+    void loadTimelapse(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, geomSig]);
+
   return (
     <div className="bg-white rounded-xl border border-[#C8CFD5] p-3 shadow-2xs space-y-2.5 text-[#1D2227]">
       {/* Compact Header & Controls */}
@@ -300,26 +325,49 @@ export default function SentinelTimelapsePlayer({ result }: Props) {
           </div>
 
           {loaded && (
-            <button
-              type="button"
-              onClick={() => {
-                if (tlLayer) {
-                  updateLayer(TIMELAPSE_LAYER_ID, { visible: !tlLayer.visible });
-                } else {
-                  registerDraggableTimelapseLayer();
-                }
-              }}
-              className={cn(
-                "flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold border transition-all cursor-pointer",
-                syncToMap
-                  ? "bg-[#315F50] text-white border-[#315F50]"
-                  : "bg-white text-[#5B6773] border-[#C8CFD5]"
-              )}
-              title="Toggle Sentinel-2 Timelapse Layer on Map (drag in Layers panel to restack)"
-            >
-              {syncToMap ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              <span>Map</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  if (tlLayer) {
+                    updateLayer(TIMELAPSE_LAYER_ID, { visible: !tlLayer.visible });
+                  } else {
+                    registerDraggableTimelapseLayer();
+                  }
+                }}
+                className={cn(
+                  "flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold border transition-all cursor-pointer",
+                  syncToMap
+                    ? "bg-[#315F50] text-white border-[#315F50]"
+                    : "bg-white text-[#5B6773] border-[#C8CFD5]"
+                )}
+                title="Toggle Sentinel-2 Timelapse Layer on Map (drag in Layers panel to restack)"
+              >
+                {syncToMap ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                <span>Map</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRecreateTimelapse}
+                disabled={loading}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold border border-[#C8CFD5] bg-white text-[#315F50] hover:bg-[rgba(49,95,80,0.08)] hover:border-[#315F50]/40 transition-all cursor-pointer disabled:opacity-60"
+                title="Recreate 2020–2026 Sentinel-2 Timelapse for the active plot"
+              >
+                <RefreshCw className={cn("w-3 h-3", loading && "animate-spin")} />
+                <span>Recreate</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleClearTimelapse}
+                disabled={loading}
+                className="p-1 rounded-lg border border-[#C8CFD5] bg-white text-[#747F88] hover:text-[#A64B45] hover:border-[#A64B45]/40 hover:bg-[rgba(166,75,69,0.06)] transition-all cursor-pointer disabled:opacity-60"
+                title="Remove Timelapse from map and reset"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
           )}
         </div>
       </div>
