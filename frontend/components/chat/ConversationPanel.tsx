@@ -286,6 +286,7 @@ export default function ConversationPanel({ onClose }: { onClose?: () => void })
           : conversationHistory;
 
       const effectiveAssessment =
+        storeState.activeEudrResult ||
         storeState.activeAnalyticsResult ||
         (storeState.activeBatchPlotIndex !== null && storeState.activeBatchPlotIndex >= 0
           ? storeState.batchPlots[storeState.activeBatchPlotIndex]?.auditResult
