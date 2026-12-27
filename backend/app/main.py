@@ -12,7 +12,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import get_settings
 from .utils.logging import configure_logging
 from .core.granite_client import GraniteClient
-from .api.routes import auth, chat, health, tiles, jobs, export, eudr, suppliers
+from .api.routes import auth, chat, health, tiles, jobs, export, eudr, suppliers, admin_pulse
+from .core.telemetry import init_telemetry_db, sync_from_azure_blob
 
 # -- Configure logging ---------------------------------------------------------
 settings = get_settings()
@@ -47,6 +48,12 @@ def create_app() -> FastAPI:
     # -- Lifecycle -------------------------------------------------------------
     @app.on_event("startup")
     async def startup() -> None:
+        init_telemetry_db()
+        try:
+            import asyncio
+            asyncio.create_task(sync_from_azure_blob(force=True))
+        except Exception:
+            pass
         granite = GraniteClient()
         app.state.granite = granite
         active_provider = (
@@ -77,6 +84,7 @@ def create_app() -> FastAPI:
     app.include_router(jobs.router)
     app.include_router(export.router)
     app.include_router(eudr.router)
+    app.include_router(admin_pulse.router)
 
     return app
 

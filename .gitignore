@@ -76,5 +76,6 @@ trajectories/req_*.json
 !trajectories/req_eef07ec0dbfe.json
 trajectories/test*.json
 trajectories/verify.json
+tools/founder_pulse.html
 
 

@@ -22,6 +22,7 @@ from ...eudr.models import (
 from ...eudr.analysis_engine import assess_plot
 from ...eudr.dds_generator import generate_dds, format_dds_text
 from ...core.granite_client import GraniteClient
+from ...core.telemetry import record_event
 from ...utils.tracing import new_request_id
 from ...cache.store import get_cache
 from ...tools.eudr.gee_tile_server import get_all_map_layers
@@ -312,6 +313,19 @@ async def analyze_plot(body: EUDRAnalysisRequest, request: Request) -> EUDRAnaly
             },
         )
 
+    record_event(
+        "plot_audit",
+        request,
+        commodity=body.plot.commodity.value,
+        country_code=body.plot.country_code,
+        country_name=body.plot.country_name,
+        area_ha=float(assessment.deforestation.total_parcel_ha or body.plot.area_ha or 0.0),
+        verdict=assessment.overall_risk.value,
+        risk_score=float(assessment.risk_score or 0.0),
+        deforestation_ha=float(assessment.deforestation.statutory_deforestation_ha or 0.0),
+        detail=f"analyze:{body.plot.plot_id}",
+    )
+
     return EUDRAnalysisResponse(
         request_id=request_id,
         plot=body.plot,
@@ -399,7 +413,7 @@ async def stream_analyze_plot(body: EUDRPlotUploadRequest, request: Request):
     async def event_generator():
         # Start assessment in background task
         task = asyncio.create_task(_run_assessment_with_stream(
-            plot, request_id, granite, body, queue, progress_callback, public_base
+            plot, request_id, granite, body, queue, progress_callback, public_base, request
         ))
 
         # Stream progress events as SSE
@@ -436,8 +450,11 @@ async def _run_assessment_with_stream(
     queue: asyncio.Queue,
     progress_callback,
     public_base: str = "",
+    request: Request | None = None,
 ):
     """Run the full assessment pipeline and push results to the SSE queue."""
+    import time as _time
+    t_stream_start = _time.monotonic()
     try:
         # EUDR Art. 9(1)(d): Auto-delineate smallholder Point via FTW 2nd Edition (2.5m BoundaryVote) + 10m S2 fallback
         geom_type = plot.geometry.get("type") if isinstance(plot.geometry, dict) else None
@@ -684,9 +701,34 @@ async def _run_assessment_with_stream(
             map_layers=[GEEMapLayer(**lyr) for lyr in gee_layers],
         )
 
+        record_event(
+            "plot_audit",
+            request,
+            commodity=plot.commodity.value,
+            country_code=plot.country_code,
+            country_name=plot.country_name,
+            area_ha=float(assessment.deforestation.total_parcel_ha or plot.area_ha or 0.0),
+            verdict=assessment.overall_risk.value,
+            risk_score=float(assessment.risk_score or 0.0),
+            deforestation_ha=float(assessment.deforestation.statutory_deforestation_ha or 0.0),
+            duration_ms=int((_time.monotonic() - t_stream_start) * 1000),
+            detail=f"stream:{plot.plot_id}",
+        )
+
         await queue.put({"step": "done", "data": json.loads(response.model_dump_json())})
 
     except Exception as exc:
+        record_event(
+            "plot_audit",
+            request,
+            commodity=plot.commodity.value,
+            country_code=plot.country_code,
+            country_name=plot.country_name,
+            area_ha=float(plot.area_ha or 0.0),
+            duration_ms=int((_time.monotonic() - t_stream_start) * 1000),
+            status="error",
+            detail=str(exc)[:160],
+        )
         await queue.put({"step": "error", "message": str(exc)})
 
 
@@ -1133,33 +1175,55 @@ async def get_plot_traces_nt_xml(plot_id: str) -> Response:
 
 
 @router.post("/parse-upload")
-async def parse_uploaded_gis_endpoint(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+async def parse_uploaded_gis_endpoint(request: Request, files: list[UploadFile] = File(...)) -> dict[str, Any]:
     """
     Universal GIS file parser & TRACES NT RFC 7946 geometry sanitizer.
     Accepts ESRI Shapefiles (.zip or multi-file .shp+.dbf+.shx+.prj), OGC GeoPackage (.gpkg),
     GeoJSON (.geojson/.json, including projected CRS), KML/KMZ (<MultiGeometry>), and GPX (.gpx).
     Reprojects all inputs cleanly to 2D WGS84 (EPSG:4326) with 6-decimal precision.
     """
+    import time as _time
     from ...eudr.geometry_sanitizer import parse_uploaded_gis_files
 
+    t0 = _time.monotonic()
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded.")
 
     file_blobs: list[tuple[str, bytes]] = []
+    exts: set[str] = set()
     total_bytes = 0
     for uf in files:
         data = await uf.read()
         total_bytes += len(data)
         if total_bytes > 35 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="Upload exceeds 35 MB limit.")
-        file_blobs.append((uf.filename or "upload.bin", data))
+        fname = uf.filename or "upload.bin"
+        if "." in fname:
+            exts.add("." + fname.rsplit(".", 1)[-1].lower())
+        file_blobs.append((fname, data))
 
+    fmt_str = ",".join(sorted(exts)) or "unknown"
     try:
-        return await asyncio.to_thread(parse_uploaded_gis_files, file_blobs)
+        parsed = await asyncio.to_thread(parse_uploaded_gis_files, file_blobs)
+        first_p = (parsed.get("plots") or [{}])[0]
+        record_event(
+            "file_upload",
+            request,
+            commodity=str(first_p.get("commodity") or ""),
+            country_code=str(first_p.get("countryCode") or ""),
+            country_name=str(first_p.get("countryName") or ""),
+            file_format=fmt_str,
+            plot_count=int(parsed.get("count") or 1),
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            detail="; ".join(parsed.get("repairs") or [])[:160],
+        )
+        return parsed
     except ValueError as ve:
+        record_event("file_upload", request, file_format=fmt_str, status="error", detail=str(ve)[:160])
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         logger.exception("GIS upload parse failed: %s", exc)
+        record_event("file_upload", request, file_format=fmt_str, status="error", detail=str(exc)[:160])
         raise HTTPException(status_code=400, detail=f"Could not parse uploaded GIS file: {exc}")
 
 
@@ -1474,12 +1538,20 @@ async def get_plot_sentinel_timelapse(request: Request):
     if not geometry:
         raise HTTPException(status_code=400, detail="Missing plot geometry")
 
+    import time as _time
+    t0 = _time.monotonic()
     bbox = _geometry_to_bbox(geometry)
     years = body.get("years")
     loop = asyncio.get_event_loop()
     result = await loop.run_in_executor(
         None,
         lambda: get_sentinel2_timelapse(bbox=bbox, geometry=geometry, years=years),
+    )
+    record_event(
+        "timelapse",
+        request,
+        duration_ms=int((_time.monotonic() - t0) * 1000),
+        detail=f"frames={len((result or {}).get('frames') or [])}",
     )
     return result
 
@@ -1493,8 +1565,10 @@ async def ftw_delineate_plot_boundary(request: Request) -> dict[str, Any]:
     and shade-grown agroforestry plots. Converts a single GPS coordinate (lat, lng)
     or rough geometry into a 6-decimal WGS84 parcel polygon for EUDR Art. 9(1)(d).
     """
+    import time as _time
     from ...eudr.ftw_delineation import delineate_field_boundary
 
+    t0 = _time.monotonic()
     body = await request.json()
     lat = body.get("lat")
     lng = body.get("lng")
@@ -1505,12 +1579,22 @@ async def ftw_delineate_plot_boundary(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Provide either (lat, lng) coordinates or a GeoJSON geometry.")
 
     try:
-        return await delineate_field_boundary(
+        res = await delineate_field_boundary(
             lat=float(lat) if lat is not None else None,
             lng=float(lng) if lng is not None else None,
             geometry=geometry,
             target_area_ha=target_area_ha,
         )
+        record_event(
+            "ftw_snap",
+            request,
+            country_code=str(res.get("country_code") or ""),
+            country_name=str(res.get("country_name") or ""),
+            area_ha=float(res.get("area_ha") or 0.0),
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            detail="FTW-2e-2.5m" if res.get("used_ftw_v2") else "S2-10m-fallback",
+        )
+        return res
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:

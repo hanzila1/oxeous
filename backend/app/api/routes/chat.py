@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from ...models.requests import ChatRequest, AnalysisRequest
 from ...models.responses import AnalysisResponse
 from ...core.granite_client import GraniteClient, GraniteParseError
+from ...core.telemetry import record_event
 from ...core.tool_registry import ToolRegistry
 from ...core import orchestrator
 from ...utils import tracing, date_resolver, geocoder
@@ -52,8 +53,10 @@ async def chat(body: ChatRequest, request: Request) -> AnalysisResponse:
     history = [m.model_dump() for m in body.conversation_history]
     has_active_assessment = bool(body.active_assessment)
     if is_conversational_or_advisory(body.prompt, history, has_active_assessment=has_active_assessment):
+        import time as _time
+        t0 = _time.monotonic()
         logger.info("Routing %s to EUDR statutory advisory engine", request_id)
-        return await resolve_statutory_advisory(
+        adv_res = await resolve_statutory_advisory(
             prompt=body.prompt,
             conversation_history=history,
             viewport=body.map_viewport.model_dump(),
@@ -61,6 +64,17 @@ async def chat(body: ChatRequest, request: Request) -> AnalysisResponse:
             granite_client=granite,
             active_assessment=body.active_assessment,
         )
+        p_meta = (body.active_assessment or {}).get("plot") or {}
+        record_event(
+            "chat_query",
+            request,
+            commodity=str(p_meta.get("commodity") or ""),
+            country_code=str(p_meta.get("country_code") or ""),
+            country_name=str(p_meta.get("country_name") or ""),
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            detail=body.prompt[:100],
+        )
+        return adv_res
 
     # -- 1. Granite intent extraction -----------------------------------------
     tool_definitions = ToolRegistry.get_definitions()

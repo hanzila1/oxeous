@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     # Comma-separated paid B2B pilot / enterprise invite codes required to create a new account
     access_invite_codes: str = "OXEOUS-2026,EUDR-PILOT,OXEOUS-B2B"
 
+    # Private Founder Telemetry (100% invisible on public frontend & OpenAPI docs)
+    oxeous_admin_key: str = ""
+    telemetry_blob_sas_url: str = ""
+    admin_webhook_url: str = ""
+
     # Internal
     version: str = "0.1.0"
     debug: bool = False
