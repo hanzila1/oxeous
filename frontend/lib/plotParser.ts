@@ -18,7 +18,7 @@ export interface ParsedPlot {
 }
 
 export interface BatchPlotItem extends ParsedPlot {
-  status: "pending" | "auditing" | "compliant" | "non_compliant" | "error";
+  status: "pending" | "auditing" | "compliant" | "non_compliant" | "insufficient_data" | "at_risk" | "error";
   riskScore?: number;
   deforestationHa?: number;
   lossYears?: number[];

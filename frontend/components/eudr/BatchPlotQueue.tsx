@@ -58,16 +58,33 @@ export default function BatchPlotQueue({ onSelectPlot, onAuditFinished }: Props)
 
   const totalPlots = batchPlots.length;
   const pointPlotsCount = batchPlots.filter((p) => p.isPoint).length;
-  const auditedPlots = batchPlots.filter((p) => p.status === "compliant" || p.status === "non_compliant");
+  const auditedPlots = batchPlots.filter(
+    (p) =>
+      p.status === "compliant" ||
+      p.status === "non_compliant" ||
+      p.status === "insufficient_data" ||
+      p.status === "at_risk"
+  );
   const compliantCount = batchPlots.filter((p) => p.status === "compliant").length;
-  const nonCompliantCount = batchPlots.filter((p) => p.status === "non_compliant").length;
+  const nonCompliantCount = batchPlots.filter(
+    (p) =>
+      p.status === "non_compliant" ||
+      p.status === "insufficient_data" ||
+      p.status === "at_risk"
+  ).length;
   const pendingCount = totalPlots - auditedPlots.length;
   const totalHa = batchPlots.reduce((acc, p) => acc + (p.areaHa || 1.8), 0);
 
   const displayPlots = batchPlots.filter((p) => {
     if (filter === "pending") return p.status === "pending" || p.status === "auditing";
     if (filter === "compliant") return p.status === "compliant";
-    if (filter === "non_compliant") return p.status === "non_compliant";
+    if (filter === "non_compliant") {
+      return (
+        p.status === "non_compliant" ||
+        p.status === "insufficient_data" ||
+        p.status === "at_risk"
+      );
+    }
     return true;
   });
 
@@ -567,14 +584,23 @@ export default function BatchPlotQueue({ onSelectPlot, onAuditFinished }: Props)
         if (finalResult) {
           const duration = Math.round(performance.now() - t0);
           const ra = finalResult.risk_assessment;
-          const isCompliant =
-            ra?.overall_risk === "compliant" ||
-            ra?.overall_risk === "low_risk" ||
-            (!ra?.deforestation?.has_deforestation &&
-              !ra?.legality?.overlaps_protected_area);
-
-          const status = isCompliant ? "compliant" : "non_compliant";
-          const lossHa = ra?.deforestation?.forest_loss_ha || 0;
+          const overall = String(ra?.overall_risk || "").toLowerCase();
+          const status: BatchPlotItem["status"] =
+            overall === "insufficient_data"
+              ? "insufficient_data"
+              : overall === "at_risk"
+              ? "at_risk"
+              : overall === "non_compliant"
+              ? "non_compliant"
+              : overall === "compliant" || overall === "low_risk"
+              ? "compliant"
+              : !ra?.deforestation?.has_deforestation && !ra?.legality?.overlaps_protected_area
+              ? "compliant"
+              : "non_compliant";
+          const lossHa =
+            ra?.deforestation?.statutory_deforestation_ha ??
+            ra?.deforestation?.forest_loss_ha ??
+            0;
 
           updateBatchPlot(index, {
             status,
@@ -885,7 +911,19 @@ export default function BatchPlotQueue({ onSelectPlot, onAuditFinished }: Props)
                     {plot.status === "non_compliant" && (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[rgba(166,75,69,0.08)] text-[#A64B45] border border-[rgba(166,75,69,0.25)]">
                         <AlertTriangle className="w-2.5 h-2.5 text-[#A64B45]" />
-                        <span>Deforested ({plot.deforestationHa?.toFixed(1)} ha)</span>
+                        <span>Deforested ({(plot.deforestationHa ?? 0).toFixed(1)} ha)</span>
+                      </span>
+                    )}
+                    {plot.status === "insufficient_data" && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[rgba(197,138,58,0.10)] text-[#9A6721] border border-[rgba(197,138,58,0.32)]">
+                        <AlertTriangle className="w-2.5 h-2.5 text-[#C58A3A]" />
+                        <span>Insufficient Data</span>
+                      </span>
+                    )}
+                    {plot.status === "at_risk" && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[rgba(197,138,58,0.10)] text-[#9A6721] border border-[rgba(197,138,58,0.32)]">
+                        <AlertTriangle className="w-2.5 h-2.5 text-[#C58A3A]" />
+                        <span>At Risk</span>
                       </span>
                     )}
                     {plot.status === "pending" && (
