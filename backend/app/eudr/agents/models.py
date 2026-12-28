@@ -50,5 +50,5 @@ class SupervisorConsensus(BaseModel):
     supplier_perjury_detected: bool = False
     subagent_findings: list[SubagentFinding] = Field(default_factory=list)
     cryptographic_audit_hash: str
-    model_foundation: str = "NASA-IBM Prithvi-EO 2.0 + Granite-3 / Gemini Multi-Agent Spatial Orchestrator"
+    model_foundation: str = "Google AlphaEarth Foundations (64-D 10m Embeddings) + PWRI 5-Class Multi-Sensor Engine"
     carveout_recommended: bool = False

@@ -53,6 +53,22 @@ class OpticalSubagent:
 
         elapsed_ms = int((time.monotonic() - t0) * 1000)
 
+        ae = gee_summary.get("alphaearth") or {}
+        ae_available = bool(ae.get("available"))
+        ae_metrics = {}
+        provenance = [
+            "Hansen GFC v1.13 (UMD/Google)",
+            "Copernicus Sentinel-2 Level-2A",
+        ]
+        if ae_available:
+            ae_metrics = {
+                "alphaearth_cosine_similarity_2020_2025": ae.get("mean_cosine_similarity"),
+                "alphaearth_p90_drift": ae.get("p90_drift"),
+                "alphaearth_high_drift_area_ha": ae.get("high_drift_area_ha"),
+                "alphaearth_semantic_status": ae.get("semantic_status"),
+            }
+            provenance.append(str(ae.get("source") or "Google AlphaEarth Foundations (64-D 10m Embeddings)"))
+
         return SubagentFinding(
             agent_id=self.agent_id,
             agent_name=self.name,
@@ -66,11 +82,9 @@ class OpticalSubagent:
                 "forest_cover_2020_pct": f2020,
                 "detected_loss_years": loss_years,
                 "optical_sensors": ["Sentinel-2 MSI (10m)", "Landsat-8/9 OLI (30m)"],
+                **ae_metrics,
             },
-            sensor_provenance=[
-                "Hansen GFC v1.13 (UMD/Google)",
-                "Copernicus Sentinel-2 Level-2A",
-            ],
+            sensor_provenance=provenance,
             mitigation_or_rebuttal=rebuttal,
             processing_time_ms=elapsed_ms,
         )

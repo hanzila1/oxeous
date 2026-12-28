@@ -175,6 +175,7 @@ async def analyze_plot(body: EUDRAnalysisRequest, request: Request) -> EUDRAnaly
             "spatial_compliance_pct": getattr(assessment.deforestation, "spatial_compliance_pct", 100.0),
             "carveout_eligible_ha": getattr(assessment.deforestation, "carveout_eligible_ha", 0.0),
             "country_risk": assessment.legality.country_risk_level.value,
+            "alphaearth": (gee_summary or {}).get("alphaearth"),
             "data_sources": assessment.deforestation.data_sources,
         }
         explanation = await _augment_with_foundry_brief(
@@ -559,6 +560,7 @@ async def _run_assessment_with_stream(
                 "spatial_compliance_pct": getattr(assessment.deforestation, "spatial_compliance_pct", 100.0),
                 "carveout_eligible_ha": getattr(assessment.deforestation, "carveout_eligible_ha", 0.0),
                 "country_risk": assessment.legality.country_risk_level.value,
+                "alphaearth": (gee_summary or {}).get("alphaearth"),
                 "data_sources": assessment.deforestation.data_sources,
             }
             await progress_callback({

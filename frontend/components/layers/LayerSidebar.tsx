@@ -98,6 +98,12 @@ const CLASS_LEGENDS: Record<string, Array<{ label: string; color: string }>> = {
     { label: "Open Ground / Pasture Scatter (High VV−VH)", color: "#6366F1" },
     { label: "Sub-Cloud Radar Clearing (ΔVH > 2.5 dB)", color: "#FF3B5C" },
   ],
+  alphaearth_drift: [
+    { label: "Stable Canopy / Agroforestry (Drift < 0.05)", color: "#10B981" },
+    { label: "Minor Phenology / Canopy Thinning (0.05–0.09)", color: "#A7F3D0" },
+    { label: "Moderate Structural Shift (0.09–0.13)", color: "#FBBF24" },
+    { label: "Major Land-Cover Conversion (> 0.13)", color: "#DC2626" },
+  ],
 };
 
 // Gradient stops for continuous datasets
@@ -168,6 +174,20 @@ function getLayerMeta(layer: ActiveLayer): LayerMeta {
       resolution: "10m",
       source: "Oxeous",
       icon: May2026CarveIcon,
+      iconBg: calmBg,
+      iconColor: calmColor,
+    };
+  }
+
+  if (id.includes("alphaearth") || id.includes("embedding")) {
+    return {
+      title: "AlphaEarth 64-D Change (2020–2025)",
+      subtitle: "Cloud-free foundation model semantic drift",
+      category: "alerts",
+      categoryLabel: "Alerts",
+      resolution: "10m AI",
+      source: "AlphaEarth",
+      icon: Sparkles,
       iconBg: calmBg,
       iconColor: calmColor,
     };

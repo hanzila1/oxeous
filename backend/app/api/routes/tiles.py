@@ -132,6 +132,8 @@ def _remint_layer_url_sync(spec: dict[str, Any]) -> str | None:
     res: dict[str, Any] = {}
     if "pwri" in layer_key or "intersection" in layer_key:
         res = gts.get_pwri_intersection_tiles(bbox=bbox, geometry=geometry, commodity=commodity)
+    elif "alphaearth" in layer_key or "embedding" in layer_key:
+        res = gts.get_alphaearth_drift_tiles(bbox=bbox, geometry=geometry)
     elif "canopy_height" in layer_key or "eth" in layer_key:
         res = gts.get_eth_canopy_height_tiles(bbox=bbox, geometry=geometry)
     elif "treecover" in layer_key:

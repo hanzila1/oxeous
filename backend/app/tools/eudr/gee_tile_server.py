@@ -1028,6 +1028,67 @@ def get_eth_canopy_height_tiles(
         return {"available": False, "error": str(exc)}
 
 
+# -- 10c. Google AlphaEarth Foundations 64-D Semantic Change (2020 -> 2025) ---
+
+def get_alphaearth_drift_tiles(
+    bbox: tuple[float, float, float, float] | None = None,
+    geometry: dict | None = None,
+) -> dict[str, Any]:
+    """
+    Real 10m Google AlphaEarth Foundations (`GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL`)
+    64-dimensional semantic cosine drift between 2020 (EUDR cutoff) and 2025.
+    Deep green = stable canopy/agroforestry, amber = moderate structural shift,
+    crimson = major post-2020 land-cover conversion (cloud-free, all-sensor).
+    """
+    if not _init():
+        return {"available": False}
+    try:
+        import ee
+        region = _to_ee_geometry(geometry, bbox)
+        col = ee.ImageCollection("GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL")
+        if region is not None:
+            col = col.filterBounds(region)
+
+        e2020 = col.filterDate("2020-01-01", "2021-01-01").mosaic()
+        e2025_col = col.filterDate("2025-01-01", "2026-01-01")
+        e_latest = ee.Image(
+            ee.Algorithms.If(
+                e2025_col.size().gt(0),
+                e2025_col.mosaic(),
+                col.filterDate("2024-01-01", "2025-01-01").mosaic(),
+            )
+        )
+
+        cos_sim = e2020.multiply(e_latest).reduce(ee.Reducer.sum()).clamp(-1.0, 1.0)
+        drift = ee.Image.constant(1.0).subtract(cos_sim).clamp(0.0, 0.25)
+
+        vis = drift.visualize(
+            min=0.01,
+            max=0.18,
+            palette=["#064E3B", "#10B981", "#A7F3D0", "#FBBF24", "#F97316", "#DC2626"],
+        )
+        clipped = _clip_image(vis, bbox, geometry)
+        url = _safe_tile_url(clipped, {})
+        return {
+            "available": bool(url),
+            "tile_url": url,
+            "label": "AlphaEarth 64-D Semantic Change (2020–2025)",
+            "dataset": "GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL (64-D 10m Foundation Model)",
+            "legend": {
+                "title": "AlphaEarth 64-D Embedding Drift (2020→2025)",
+                "classes": [
+                    {"label": "Stable Canopy / Agroforestry (Drift < 0.05)", "color": "#10B981"},
+                    {"label": "Minor Phenology / Canopy Thinning (0.05–0.09)", "color": "#A7F3D0"},
+                    {"label": "Moderate Structural Shift (0.09–0.13)", "color": "#FBBF24"},
+                    {"label": "Major Land-Cover Conversion (> 0.13)", "color": "#DC2626"},
+                ],
+            },
+        }
+    except Exception as exc:
+        logger.warning("AlphaEarth drift tiles failed: %s", exc)
+        return {"available": False, "error": str(exc)}
+
+
 # -- Master: Generate all map layers for a plot --------------------------------
 
 def get_all_map_layers(commodity: str, bbox: tuple[float, float, float, float] | None = None, geometry: dict | None = None) -> list[dict[str, Any]]:
@@ -1039,6 +1100,7 @@ def get_all_map_layers(commodity: str, bbox: tuple[float, float, float, float] |
 
     tasks = [
         ("gee-pwri-intersection", "intersection", True, 1.0, lambda: get_pwri_intersection_tiles(bbox=bbox, geometry=geometry, commodity=commodity)),
+        ("gee-alphaearth-drift", "alphaearth_drift", False, 0.95, lambda: get_alphaearth_drift_tiles(bbox=bbox, geometry=geometry)),
         ("gee-eth-canopy-height", "canopy_height_3d", False, 0.92, lambda: get_eth_canopy_height_tiles(bbox=bbox, geometry=geometry)),
         ("gee-s1-sar-radar", "s1_sar_radar", False, 1.0, lambda: get_sentinel1_sar_backscatter_tiles(bbox=bbox, geometry=geometry)),
         ("gee-s2-cloudy-optical", "s2_cloudy_optical", False, 1.0, lambda: get_s2_monsoon_cloudy_tiles(bbox=bbox, geometry=geometry)),

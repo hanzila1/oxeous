@@ -170,6 +170,6 @@ class SupervisorAgent:
             supplier_perjury_detected=supplier_perjury,
             subagent_findings=findings,
             cryptographic_audit_hash=audit_hash,
-            model_foundation="NASA-IBM Prithvi-EO 2.0 (Geospatial Foundation Model) + Oxeous Multi-Agent Spatial Orchestrator",
+            model_foundation="Google AlphaEarth Foundations (64-D 10m Embeddings) + PWRI 5-Class Multi-Sensor Engine + Oxeous Spatial Orchestrator",
             carveout_recommended=carveout_recommended,
         )

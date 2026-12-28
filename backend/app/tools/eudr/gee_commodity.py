@@ -828,6 +828,121 @@ async def query_protected_areas(
     return await _run_gee_io(_sync_query_protected_areas, bbox, geometry)
 
 
+# -- 8b. Google AlphaEarth Foundations (64-D 10m Annual Embeddings) -----------
+
+def _sync_query_alphaearth_drift(
+    bbox: tuple[float, float, float, float],
+    geometry: dict | None = None,
+) -> dict[str, Any]:
+    """
+    Query Google AlphaEarth Foundations (`GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL`),
+    a global 10m 64-dimensional geospatial foundation model fusing full-year
+    Sentinel-2, Sentinel-1 SAR, Landsat, GEDI LiDAR, ERA5, and DEM.
+
+    Computes 2020 (EUDR statutory cutoff) -> 2025 semantic cosine drift:
+      drift = 1 - dot(emb_2020, emb_2025)
+    - Low drift (< 0.08): stable canopy / established shaded agroforestry
+    - Moderate shift (0.08 - 0.12): canopy thinning / seasonal or structural change
+    - Major conversion (> 0.12): structural land-cover transformation (e.g., forest clearing)
+    """
+    if not _init():
+        return _na("GEE not authenticated")
+
+    try:
+        import ee
+        region = _to_ee_geometry(geometry, bbox)
+        if region is None:
+            region = ee.Geometry.Rectangle([bbox[0], bbox[1], bbox[2], bbox[3]])
+        scale = _compute_scale(bbox, base_scale=10)
+
+        col = ee.ImageCollection("GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL").filterBounds(region)
+        e2020_col = col.filterDate("2020-01-01", "2021-01-01")
+        e2025_col = col.filterDate("2025-01-01", "2026-01-01")
+        e2024_col = col.filterDate("2024-01-01", "2025-01-01")
+
+        latest_year = 2025
+        has_2025 = int(e2025_col.size().getInfo() or 0) > 0
+        if has_2025:
+            e_latest = e2025_col.mosaic()
+        else:
+            latest_year = 2024
+            e_latest = e2024_col.mosaic()
+
+        e_2020 = e2020_col.mosaic()
+
+        # Embeddings are L2-normalized unit vectors; dot product == cosine similarity
+        cos_sim = e_2020.multiply(e_latest).reduce(ee.Reducer.sum()).clamp(-1.0, 1.0).rename("cos_sim")
+        drift = ee.Image.constant(1.0).subtract(cos_sim).clamp(0.0, 2.0).rename("drift")
+
+        pixel_ha = ee.Image.pixelArea().divide(10000.0)
+        high_drift_mask = drift.gt(0.12)
+
+        stats_drift = drift.reduceRegion(
+            reducer=ee.Reducer.mean().combine(
+                ee.Reducer.percentile([50, 90, 95]),
+                sharedInputs=True,
+            ),
+            geometry=region,
+            scale=scale,
+            maxPixels=1e7,
+            bestEffort=True,
+        ).getInfo() or {}
+
+        area_stats = ee.Image.cat([
+            ee.Image.constant(1.0).updateMask(drift.mask()).multiply(pixel_ha).rename("valid_ha"),
+            high_drift_mask.multiply(pixel_ha).rename("high_drift_ha"),
+        ]).reduceRegion(
+            reducer=ee.Reducer.sum(),
+            geometry=region,
+            scale=scale,
+            maxPixels=1e7,
+            bestEffort=True,
+        ).getInfo() or {}
+
+        mean_drift = round(float(stats_drift.get("drift_mean") or 0.0), 4)
+        p50_drift = round(float(stats_drift.get("drift_p50") or 0.0), 4)
+        p90_drift = round(float(stats_drift.get("drift_p90") or 0.0), 4)
+        p95_drift = round(float(stats_drift.get("drift_p95") or 0.0), 4)
+        valid_ha = float(area_stats.get("valid_ha") or 0.0)
+        high_drift_ha = round(float(area_stats.get("high_drift_ha") or 0.0), 3)
+        high_drift_pct = round((high_drift_ha / valid_ha * 100.0), 2) if valid_ha > 0 else 0.0
+        mean_cos_sim = round(max(-1.0, min(1.0, 1.0 - mean_drift)), 4)
+
+        if p90_drift >= 0.13 or high_drift_pct >= 10.0:
+            semantic_status = "MAJOR_CONVERSION"
+        elif p90_drift >= 0.08 or high_drift_pct >= 3.0:
+            semantic_status = "MODERATE_SHIFT"
+        else:
+            semantic_status = "STABLE_CANOPY"
+
+        return {
+            "source": f"Google AlphaEarth Foundations (64-D 10m Embeddings, 2020->{latest_year})",
+            "dataset": "GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL",
+            "available": valid_ha > 0,
+            "baseline_year": 2020,
+            "latest_year": latest_year,
+            "embedding_dim": 64,
+            "mean_drift": mean_drift,
+            "p50_drift": p50_drift,
+            "p90_drift": p90_drift,
+            "p95_drift": p95_drift,
+            "mean_cosine_similarity": mean_cos_sim,
+            "high_drift_area_ha": high_drift_ha,
+            "high_drift_pct": high_drift_pct,
+            "semantic_status": semantic_status,
+        }
+    except Exception as exc:
+        logger.warning("AlphaEarth GEE embedding drift failed (bbox=%s): %s", bbox, exc)
+        return _na(str(exc))
+
+
+async def query_alphaearth_drift(
+    bbox: tuple[float, float, float, float],
+    geometry: dict | None = None,
+) -> dict[str, Any]:
+    return await _run_gee_io(_sync_query_alphaearth_drift, bbox, geometry)
+
+
 # -- In-Memory Dynamic Cache for Live GEE Evaluations -------------------------
 # Google Earth Engine getMapId() tile URLs expire after ~1-2 hours (401 Unauthorized).
 # Enforce a 45-minute TTL so cached tile URLs never go stale on long-running servers.
@@ -878,7 +993,7 @@ async def run_full_gee_assessment(
     # Dynamic cache key based on commodity, country, and geometry hash
     geom_str = json.dumps(geometry, sort_keys=True) if geometry else f"{bbox}"
     cache_hash = hashlib.sha256(geom_str.encode()).hexdigest()[:12]
-    cache_key = f"v10m_7:{commodity.lower()}:{country_code.upper()}:{cache_hash}"
+    cache_key = f"v10m_8:{commodity.lower()}:{country_code.upper()}:{cache_hash}"
 
     cached_entry = _DYNAMIC_GEE_CACHE.get(cache_key)
     if cached_entry is not None:
@@ -967,6 +1082,20 @@ async def run_full_gee_assessment(
         await _notify("protected", "WDPA Protected Areas", f"Protected Area Overlap: {pa_ov_local:.1f}% ({', '.join(pa_names_local) if pa_names_local else 'Zero overlap'})", "done")
         return res
 
+    async def _step_alphaearth() -> dict[str, Any]:
+        await _notify("alphaearth", "AlphaEarth Foundations (64-D)", "Computing 10m 2020→2025 semantic embedding drift...", "active")
+        res = await query_alphaearth_drift(bbox, geometry=geometry)
+        if res.get("available"):
+            await _notify(
+                "alphaearth",
+                "AlphaEarth Foundations (64-D)",
+                f"Cosine stability {res.get('mean_cosine_similarity', 0)*100:.1f}% · P90 drift {res.get('p90_drift', 0):.3f} ({res.get('semantic_status', 'STABLE_CANOPY')})",
+                "done",
+            )
+        else:
+            await _notify("alphaearth", "AlphaEarth Foundations (64-D)", "Unavailable for AOI — fallback active", "done")
+        return res
+
     (
         forest_loss,
         jrc_data,
@@ -976,6 +1105,7 @@ async def run_full_gee_assessment(
         drivers,
         commodity_map,
         protected_areas,
+        alphaearth_data,
     ) = await asyncio.gather(
         _step_hansen(),
         _step_jrc(),
@@ -985,6 +1115,7 @@ async def run_full_gee_assessment(
         _step_drivers(),
         _step_commodity(),
         _step_protected(),
+        _step_alphaearth(),
     )
 
     jrc_pct = jrc_data.get("jrc_forest_cover_2020_pct", 0.0)
@@ -1604,7 +1735,9 @@ async def run_full_gee_assessment(
         "drivers":          drivers,
         "commodity_map":    commodity_map,
         "protected_areas":  protected_areas,
+        "alphaearth":       alphaearth_data,
         "summary": {
+            "alphaearth":                 alphaearth_data,
             "has_post_cutoff_loss":       has_deforestation,
             "forest_loss_pct":            forest_loss.get("post_cutoff_loss_pct", 0.0),
             "forest_loss_ha":             forest_loss.get("post_cutoff_loss_ha", 0.0),
@@ -1643,6 +1776,7 @@ async def run_full_gee_assessment(
                 "is_naive_intersection": False,
                 "tensor_dimensions": {
                     "spatial_spectral_10m": [
+                        "Google AlphaEarth Foundations (64-D 10m Annual Embeddings, 2020→2025)",
                         "EC JRC GFC2020 V4 (10m Statutory Baseline)",
                         "Nature Trace Natural Forest & ForTy 2020 (10m Shade-Agroforestry)",
                         "Oxeous Δ3D Canopy Height & Biomass (ETH/GEDI + S1 VH + S2 SWIR, 10m)",
@@ -1717,6 +1851,7 @@ async def run_full_gee_assessment(
                 drivers.get("source", ""),
                 commodity_map.get("source", "") if commodity_map.get("available") else "",
                 protected_areas.get("source", ""),
+                alphaearth_data.get("source", "") if alphaearth_data.get("available") else "",
             ],
         },
     }
